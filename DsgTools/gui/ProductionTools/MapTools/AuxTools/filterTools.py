@@ -25,6 +25,12 @@ from qgis import core
 from qgis.gui import QgsMapTool
 from qgis.utils import iface
 
+from DsgTools.core.Utils.layerIdentity import (
+    INTERIOR_INTERSECTS,
+    filterableLayers,
+    spatialFilterSubset,
+)
+
 
 class FilterTools(QgsMapTool):
     def __init__(self, iface):
@@ -126,17 +132,15 @@ class FilterTools(QgsMapTool):
             for geometry in feature.geometry().asGeometryCollection():
                 multiPolygon.addGeometry(geometry.constGet().clone())
         multiPolygon = core.QgsGeometry(multiPolygon).makeValid()
-        textFilter = "(geom && st_geomfromewkt('SRID={0};{1}') ) AND st_relate(geom, st_geomfromewkt('SRID={0};{1}'), 'T********')".format(
-            layer.crs().authid().split(":")[-1], multiPolygon.asWkt()
-        )
         layersBacklist = ["aux_moldura_a"]
         loadedLayers = core.QgsProject.instance().mapLayers().values()
-        for loadedLayer in loadedLayers:
-            if (
-                not isinstance(loadedLayer, core.QgsVectorLayer)
-                or loadedLayer.dataProvider().name() != "postgres"
-                or loadedLayer.dataProvider().uri().table() in layersBacklist
-            ):
+        # PostGIS, SAP 3.0 versioned layers (dsgversioning) and ogr, each in
+        # the filter language of its provider, with the geometry in its CRS.
+        for loadedLayer in filterableLayers(loadedLayers, layersBacklist):
+            textFilter = spatialFilterSubset(
+                loadedLayer, multiPolygon, layer.crs(), INTERIOR_INTERSECTS
+            )
+            if textFilter is None:
                 continue
             loadedLayer.setSubsetString(textFilter)
         iface.mapCanvas().refresh()

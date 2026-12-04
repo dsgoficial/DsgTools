@@ -245,6 +245,10 @@ class CodeList(QDockWidget, FORM_CLASS):
         currentLayer = (
             table if isinstance(table, QgsVectorLayer) else self.layerByName(table)
         )
+        if currentLayer.providerType() == "dsgversioning":
+            # SAP 3.0 versioned layer: no database to open; its codes come
+            # from the ValueMap the provider sets from the repository model.
+            return ret
         if currentLayer.isValid():
             try:
                 uri = currentLayer.dataProvider().uri()
@@ -319,6 +323,9 @@ class CodeList(QDockWidget, FORM_CLASS):
         currentLayer = (
             table if isinstance(table, QgsVectorLayer) else self.layerByName(table)
         )
+        if currentLayer.providerType() == "dsgversioning":
+            # SAP 3.0 versioned layer: no database to open (see above).
+            return ret
         if currentLayer.isValid():
             try:
                 uri = currentLayer.dataProvider().uri()

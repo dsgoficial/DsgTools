@@ -33,6 +33,8 @@ from qgis.core import (
 )
 from qgis.PyQt.QtCore import QCoreApplication
 
+from DsgTools.core.Utils.layerIdentity import layerTableName
+
 
 class AssignValueMapToLayersAlgorithm(QgsProcessingAlgorithm):
     INPUT_LAYERS = "INPUT_LAYERS"
@@ -83,11 +85,11 @@ class AssignValueMapToLayersAlgorithm(QgsProcessingAlgorithm):
             if feedback.isCanceled():
                 break
             if (
-                lyr.dataProvider().uri().table() in layerValueMaps
-                and len(layerValueMaps[lyr.dataProvider().uri().table()]) > 0
+                layerTableName(lyr) in layerValueMaps
+                and len(layerValueMaps[layerTableName(lyr)]) > 0
             ):
                 self.loadLayerValueMap(
-                    lyr, layerValueMaps[lyr.dataProvider().uri().table()]
+                    lyr, layerValueMaps[layerTableName(lyr)]
                 )
             feedback.setProgress(current * stepSize)
 

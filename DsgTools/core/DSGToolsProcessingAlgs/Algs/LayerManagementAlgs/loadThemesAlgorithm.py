@@ -33,6 +33,8 @@ from qgis.core import (
 from qgis import core
 import json
 
+from DsgTools.core.Utils.layerIdentity import layerSchemaTable
+
 
 class LoadThemesAlgorithm(QgsProcessingAlgorithm):
     FILE = "FILE"
@@ -92,10 +94,9 @@ class LoadThemesAlgorithm(QgsProcessingAlgorithm):
             root = core.QgsProject().instance().layerTreeRoot().clone()
             for rLayer in root.findLayers():
                 rLayer.setItemVisibilityChecked(False)
-                rLayerName = "{}.{}".format(
-                    rLayer.layer().dataProvider().uri().schema(),
-                    rLayer.layer().dataProvider().uri().table(),
-                )
+                # PostGIS, SAP 3.0 versioned (dsgversioning) and ogr layers.
+                schema, table = layerSchemaTable(rLayer.layer())
+                rLayerName = "{}.{}".format(schema or "", table or "")
                 if not (rLayerName in themeLayers):
                     continue
                 rLayer.setItemVisibilityChecked(True)

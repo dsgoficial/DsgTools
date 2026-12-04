@@ -25,6 +25,7 @@ from typing import List, Optional
 
 from qgis.core import (
     Qgis,
+    QgsApplication,
     QgsCoordinateReferenceSystem,
     QgsCoordinateTransform,
     QgsFeatureRequest,
@@ -35,11 +36,26 @@ from qgis.core import (
     QgsExpression,
 )
 from qgis.gui import QgsMapTool, QgisInterface
-from qgis.PyQt.QtCore import QMetaType, QSettings, pyqtSignal, pyqtSlot
+from qgis.PyQt.QtCore import QEvent, QMetaType, QSettings, QSize, pyqtSignal, pyqtSlot
 from qgis.PyQt.QtGui import QIcon
-from qgis.PyQt.QtWidgets import QAction, QMessageBox, QWidget
+from qgis.PyQt.QtWidgets import QAction, QMessageBox, QPushButton, QWidget
 
 from .review_ui import Ui_ReviewToolbar
+
+# Providers where a commit is a versioned save: on `dsgversioning` (SAP 3.0)
+# every commitChanges is one POST to the service and one new generation of
+# the activity clone, and the SAP Operador "Desfazer último salvamento" undoes
+# the last generation. A commit per click made each review mark a save, so
+# the undo hit the mark instead of the operator's edit (D15). On these
+# providers the marks accumulate in the edit buffer of the grid and are saved
+# once (savePendingMarks). Other providers (postgres, ogr, memory) keep the
+# commit per click: there a commit is a plain transaction, and saving at once
+# keeps the marks if QGIS dies.
+BUFFERED_MARK_PROVIDERS = {"dsgversioning"}
+# Custom property set on the grid while it holds only unsaved review marks:
+# whoever checks pending edits before a versioned operation (the SAP Operador
+# undo) can tell them from the operator's edits.
+PENDING_MARKS_PROPERTY = "DsgTools/reviewMarksPending"
 
 
 class ReviewToolbar(QWidget, Ui_ReviewToolbar):
@@ -98,10 +114,39 @@ class ReviewToolbar(QWidget, Ui_ReviewToolbar):
         )
         self.iface.registerMainWindowAction(self.resetPushButtonAction, "")
 
+        # Saves the review marks kept in the edit buffer (versioned layers).
+        self.saveReviewPushButton = QPushButton(self.splitter)
+        self.saveReviewPushButton.setObjectName("saveReviewPushButton")
+        self.saveReviewPushButton.setMinimumSize(QSize(24, 24))
+        self.saveReviewPushButton.setMaximumSize(QSize(24, 24))
+        self.saveReviewPushButton.setIcon(
+            QgsApplication.getThemeIcon("/mActionSaveEdits.svg")
+        )
+        self.saveReviewPushButton.setIconSize(QSize(16, 16))
+        self.saveReviewPushButton.setToolTip(self.tr("Save review marks"))
+        self.saveReviewPushButton.clicked.connect(lambda: self.savePendingMarks())
+        self.saveReviewPushButtonAction = self.add_action(
+            icon_path="",
+            text=self.tr("DSGTools: Save review marks"),
+            callback=self.saveReviewPushButton.click,
+            parent=self.parent,
+        )
+        self.iface.registerMainWindowAction(self.saveReviewPushButtonAction, "")
+
         self.mMapLayerComboBox.setAllowEmptyLayer(True)
         self.mMapLayerComboBox.setCurrentIndex(0)
         self.currentTile = None
         self.originalValueList = self.getValueListFromQsettings()
+        # Id of the grid whose edit buffer holds unsaved review marks.
+        self.pendingLayerId = None
+        self.mMapLayerComboBox.layerChanged.connect(self.onReviewLayerChanged)
+        # Saves the marks before QGIS asks about unsaved edits on exit, and
+        # before a project is cleared or the grid removed.
+        mainWindow = self.iface.mainWindow()
+        if mainWindow is not None:
+            mainWindow.installEventFilter(self)
+        QgsProject.instance().aboutToBeCleared.connect(self.savePendingMarksSilently)
+        QgsProject.instance().layersWillBeRemoved.connect(self.onLayersWillBeRemoved)
 
     def add_action(
         self,
@@ -270,6 +315,8 @@ class ReviewToolbar(QWidget, Ui_ReviewToolbar):
             self.splitter.show()
         else:
             self.splitter.hide()
+            # Deactivating the review closes the batch of marks.
+            self.savePendingMarks(quiet=True)
 
     @pyqtSlot(bool)
     def on_previousTileButton_clicked(self) -> None:
@@ -359,32 +406,18 @@ class ReviewToolbar(QWidget, Ui_ReviewToolbar):
             == QMessageBox.StandardButton.Ok
         ):
             return
-        layer.setReadOnly(False)
-        layer.startEditing()
-        layer.beginEditCommand(self.tr("DSGTools review tool"))
-        try:
-            for feat in layer.getFeatures():
-                feat[visitedField] = False
-                layer.updateFeature(feat)
-            layer.endEditCommand()
-            success = layer.commitChanges()
-            errors = [] if success else layer.commitErrors()
-        except Exception as e:
-            layer.destroyEditCommand()
-            success = False
-            errors = [str(e)]
-        if not success:
-            if layer.isEditable():
-                layer.rollBack()
-            self.iface.messageBar().pushMessage(
-                title=self.tr("Error!"),
-                text=self.tr("Could not reset the visited tiles: {0}").format(
-                    " ".join(errors)
-                ),
-                level=Qgis.MessageLevel.Critical,
-                duration=5,
-            )
-        layer.setReadOnly(True)
+        visitedIdx = layer.fields().indexOf(visitedField)
+        if visitedIdx == -1:
+            return
+        request = QgsFeatureRequest().setFlags(
+            Qgis.FeatureRequestFlag.NoGeometry
+        ).setSubsetOfAttributes([visitedIdx])
+        changes = {
+            feat.id(): {visitedIdx: False} for feat in layer.getFeatures(request)
+        }
+        self.applyMarks(
+            layer, changes, self.tr("Could not reset the visited tiles: {0}")
+        )
 
     @pyqtSlot(bool)
     def on_applyPushButton_clicked(self) -> None:
@@ -463,36 +496,172 @@ class ReviewToolbar(QWidget, Ui_ReviewToolbar):
             if field.type() == QMetaType.Type.QDateTime
         ]
         dateTimeField = None if dateTimeFieldList == [] else dateTimeFieldList[0]
+        visitedIdx = layer.fields().indexOf(visitedField)
+        dateTimeIdx = (
+            -1 if dateTimeField is None else layer.fields().indexOf(dateTimeField)
+        )
+        currentDateTime = QgsExpression(" $now ").evaluate()
+        changes = dict()
+        for feat in featureList:
+            attributes = {visitedIdx: not feat[visitedField]}
+            if dateTimeIdx != -1:
+                attributes[dateTimeIdx] = currentDateTime
+            changes[feat.id()] = attributes
+        self.applyMarks(
+            layer, changes, self.tr("Could not mark the tile as done: {0}")
+        )
+
+    def buffersMarks(self, layer: QgsVectorLayer) -> bool:
+        """True when the marks stay in the edit buffer until savePendingMarks
+        (versioned providers, see BUFFERED_MARK_PROVIDERS)."""
+        return layer is not None and layer.providerType() in BUFFERED_MARK_PROVIDERS
+
+    def applyMarks(self, layer: QgsVectorLayer, changes: dict, errorText: str) -> bool:
+        """Writes `changes` ({fid: {field index: value}}) as one undoable edit
+        command. On versioned providers the command stays in the edit buffer
+        (one save later, savePendingMarks); on the others it is committed now,
+        as before."""
+        if not changes:
+            return True
+        buffered = self.buffersMarks(layer)
+        wasEditable = layer.isEditable()
         layer.setReadOnly(False)
-        layer.startEditing()
+        if not wasEditable and not layer.startEditing():
+            self.pushReviewError(errorText, [self.tr("the layer cannot be edited.")])
+            layer.setReadOnly(True)
+            return False
         layer.beginEditCommand(self.tr("DSGTools review tool"))
         try:
-            for feat in featureList:
-                feat[visitedField] = not feat[visitedField]
-                if dateTimeField is not None:
-                    e = QgsExpression(" $now ")
-                    currentDateTime = e.evaluate()
-                    feat[dateTimeField] = currentDateTime
-                layer.updateFeature(feat)
+            for fid, attributes in changes.items():
+                for idx, value in attributes.items():
+                    layer.changeAttributeValue(fid, idx, value)
             layer.endEditCommand()
-            success = layer.commitChanges()
-            errors = [] if success else layer.commitErrors()
         except Exception as e:
             layer.destroyEditCommand()
-            success = False
-            errors = [str(e)]
+            if not wasEditable and not layer.isModified():
+                layer.rollBack()
+                layer.setReadOnly(True)
+            self.pushReviewError(errorText, [str(e)])
+            return False
+        if buffered:
+            self.trackPendingMarks(layer)
+            return True
+        success = layer.commitChanges()
+        errors = [] if success else layer.commitErrors()
         if not success:
             if layer.isEditable():
                 layer.rollBack()
-            self.iface.messageBar().pushMessage(
-                title=self.tr("Error!"),
-                text=self.tr("Could not mark the tile as done: {0}").format(
-                    " ".join(errors)
-                ),
-                level=Qgis.MessageLevel.Critical,
-                duration=5,
-            )
+            self.pushReviewError(errorText, errors)
         layer.setReadOnly(True)
+        return success
+
+    def pushReviewError(self, errorText: str, errors: List[str]) -> None:
+        self.iface.messageBar().pushMessage(
+            title=self.tr("Error!"),
+            text=errorText.format(" ".join(errors)),
+            level=Qgis.MessageLevel.Critical,
+            duration=5,
+        )
+
+    def pendingMarksLayer(self) -> Optional[QgsVectorLayer]:
+        """The grid whose edit buffer holds unsaved review marks, or None."""
+        if self.pendingLayerId is None:
+            return None
+        layer = QgsProject.instance().mapLayer(self.pendingLayerId)
+        if not isinstance(layer, QgsVectorLayer) or not layer.isEditable():
+            self.clearPendingMarks(layer)
+            return None
+        return layer
+
+    def trackPendingMarks(self, layer: QgsVectorLayer) -> None:
+        if self.pendingLayerId is not None and self.pendingLayerId != layer.id():
+            # One grid at a time: the batch of the former grid closes here.
+            self.savePendingMarks(quiet=True)
+        if self.pendingLayerId != layer.id():
+            self.pendingLayerId = layer.id()
+            # Saved or discarded elsewhere (the QGIS save button, the SAP
+            # Operador finalization, which commits without leaving the edit
+            # mode): nothing is pending any more.
+            layer.editingStopped.connect(self.onPendingLayerEditingStopped)
+            layer.afterCommitChanges.connect(self.onPendingLayerEditingStopped)
+        layer.setCustomProperty(PENDING_MARKS_PROPERTY, True)
+
+    def clearPendingMarks(self, layer: Optional[QgsVectorLayer] = None) -> None:
+        layer = (
+            QgsProject.instance().mapLayer(self.pendingLayerId)
+            if layer is None and self.pendingLayerId is not None
+            else layer
+        )
+        if isinstance(layer, QgsVectorLayer):
+            layer.removeCustomProperty(PENDING_MARKS_PROPERTY)
+            for signal in (layer.editingStopped, layer.afterCommitChanges):
+                try:
+                    signal.disconnect(self.onPendingLayerEditingStopped)
+                except (TypeError, RuntimeError):
+                    pass
+        self.pendingLayerId = None
+
+    def onPendingLayerEditingStopped(self) -> None:
+        layer = (
+            QgsProject.instance().mapLayer(self.pendingLayerId)
+            if self.pendingLayerId is not None
+            else None
+        )
+        self.clearPendingMarks(layer)
+        if isinstance(layer, QgsVectorLayer) and not layer.isEditable():
+            layer.setReadOnly(True)
+
+    def savePendingMarks(self, quiet: bool = False) -> bool:
+        """Saves the review marks kept in the edit buffer of the grid: one
+        commit, so one save (one generation) on versioned providers. On
+        failure the marks stay in the buffer, to be saved again."""
+        layer = self.pendingMarksLayer()
+        if layer is None:
+            if not quiet:
+                self.iface.messageBar().pushMessage(
+                    title=self.tr("Info!"),
+                    text=self.tr("There are no unsaved review marks."),
+                    level=Qgis.MessageLevel.Info,
+                    duration=2,
+                )
+            return True
+        if not layer.isModified():
+            layer.rollBack()
+            self.clearPendingMarks(layer)
+            layer.setReadOnly(True)
+            return True
+        if layer.commitChanges():
+            self.clearPendingMarks(layer)
+            layer.setReadOnly(True)
+            return True
+        self.pushReviewError(
+            self.tr("Could not save the review marks: {0}"), layer.commitErrors()
+        )
+        return False
+
+    def savePendingMarksSilently(self, *args) -> None:
+        self.savePendingMarks(quiet=True)
+
+    def onReviewLayerChanged(self, layer) -> None:
+        if self.pendingLayerId is not None and (
+            layer is None or layer.id() != self.pendingLayerId
+        ):
+            self.savePendingMarks(quiet=True)
+
+    def onLayersWillBeRemoved(self, items) -> None:
+        if self.pendingLayerId is None:
+            return
+        ids = [item if isinstance(item, str) else item.id() for item in items]
+        if self.pendingLayerId in ids:
+            self.savePendingMarks(quiet=True)
+
+    def eventFilter(self, obj, event) -> bool:
+        # QGIS asks about unsaved edits when its window closes; the review
+        # marks are saved before that question.
+        # (The filter is installed only on the QGIS main window.)
+        if event.type() == QEvent.Type.Close and self.pendingLayerId is not None:
+            self.savePendingMarks(quiet=True)
+        return super(ReviewToolbar, self).eventFilter(obj, event)
 
     def getNextFeature(self, currentFeature, forward=True) -> QgsFeature:
         layer = self.mMapLayerComboBox.currentLayer()
@@ -607,13 +776,14 @@ class ReviewToolbar(QWidget, Ui_ReviewToolbar):
     def removeLayerNameToGenericSelectionBlackList(self, layerName):
         settings = QSettings()
         settings.beginGroup("PythonPlugins/DsgTools/Options")
-        valueList = [i for i in settings.value("valueList").split(";") if i != ""]
-        if valueList != [] and (
-            layerName not in valueList or layerName in self.originalValueList
-        ):
-            return
-        valueList.pop(layerName)
-        settings.setValue("valueList", ";".join(valueList))
+        valueList = [
+            i for i in (settings.value("valueList") or "").split(";") if i != ""
+        ]
+        # (list.pop(str) raised TypeError on every call that got here, and the
+        # early return left the settings group open.)
+        if layerName in valueList and layerName not in self.originalValueList:
+            valueList.remove(layerName)
+            settings.setValue("valueList", ";".join(valueList))
         settings.endGroup()
 
     def getValueListFromQsettings(self):
@@ -631,6 +801,24 @@ class ReviewToolbar(QWidget, Ui_ReviewToolbar):
         settings.endGroup()
 
     def unload(self) -> None:
+        # The plugin goes away: the marks in the buffer are saved first.
+        self.savePendingMarks(quiet=True)
+        try:
+            self.iface.mainWindow().removeEventFilter(self)
+        except (AttributeError, RuntimeError):
+            pass
+        for signal, slot in (
+            (QgsProject.instance().aboutToBeCleared, self.savePendingMarksSilently),
+            (QgsProject.instance().layersWillBeRemoved, self.onLayersWillBeRemoved),
+        ):
+            try:
+                signal.disconnect(slot)
+            except (TypeError, RuntimeError):
+                pass
+        try:
+            self.iface.unregisterMainWindowAction(self.saveReviewPushButtonAction)
+        except:
+            pass
         self.restoreOriginalValueList()
         try:
             self.iface.unregisterMainWindowAction(self.applyPushButtonAction)

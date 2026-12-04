@@ -4,6 +4,7 @@ from DsgTools.Modules.qgis.controllers.qgisCtrl import QgisCtrl
 import json
 from qgis.core import Qgis
 from qgis.utils import iface
+from DsgTools.core.Utils.layerIdentity import layerTableName
 
 
 class AcquisitionMenuCtrl:
@@ -184,11 +185,9 @@ class AcquisitionMenuCtrl:
     def openReclassifyDialog(self, buttonConfig, callback):
         layers = self.qgis.getVectorLayersByName(buttonConfig["buttonLayer"])
         layer = layers[0]
-        layerName = (
-            layer.dataProvider().uri().table()
-            if layer.providerType() == "postgres"
-            else layer.name()
-        )
+        # PostGIS, SAP 3.0 versioned (dsgversioning) and ogr: the table
+        # (layerIdentity); other providers: the layer name.
+        layerName = layerTableName(layer) or layer.name()
         layersToReclassification = self.getLayersForReclassification(
             layerName, layer.geometryType()
         )
@@ -228,11 +227,9 @@ class AcquisitionMenuCtrl:
                 )
             )
         layer = layers[0]
-        layerName = (
-            layer.dataProvider().uri().table()
-            if layer.providerType() == "postgres"
-            else layer.name()
-        )
+        # PostGIS, SAP 3.0 versioned (dsgversioning) and ogr: the table
+        # (layerIdentity); other providers: the layer name.
+        layerName = layerTableName(layer) or layer.name()
         layersToReclassification = self.getLayersForReclassification(
             layerName, layer.geometryType()
         )

@@ -30,7 +30,10 @@ from qgis.core import (
     QgsProcessingParameterMultipleLayers,
     QgsProcessingOutputMultipleLayers,
     QgsProcessingParameterExtent,
+    QgsProject,
 )
+
+from DsgTools.core.Utils.layerIdentity import hasSchemaTable, spatialFilterSubset
 
 
 class AssignBoundingBoxFilterToLayersAlgorithm(QgsProcessingAlgorithm):
@@ -82,19 +85,26 @@ class AssignBoundingBoxFilterToLayersAlgorithm(QgsProcessingAlgorithm):
         boundingBoxGeometry = self.parameterAsExtentGeometry(
             parameters, self.BB_FILTER, context
         )
+        boundingBoxCrs = self.parameterAsExtentCrs(parameters, self.BB_FILTER, context)
+        if not boundingBoxCrs.isValid():
+            boundingBoxCrs = QgsProject.instance().crs()
         behavior = self.parameterAsEnum(parameters, self.BEHAVIOR, context)
         progressStep = 100 / len(inputLyrList) if len(inputLyrList) else 0
         for current, lyr in enumerate(inputLyrList):
             if feedback.isCanceled():
                 break
-            if lyr.dataProvider().name() != "postgres":
+            # PostGIS (SQL), SAP 3.0 versioned layers (dsgversioning, QGIS
+            # expression) and ogr (feature ids): layerIdentity.
+            if not hasSchemaTable(lyr):
                 feedback.pushInfo(
                     self.tr(
-                        "Operation only defined for postgres provider. Layer {layer} will be skipped."
+                        "Operation only defined for postgres, dsgversioning and ogr providers. Layer {layer} will be skipped."
                     ).format(layer=lyr.name())
                 )
                 continue
-            bboxClause = self.buildSpatialClause(lyr, boundingBoxGeometry)
+            bboxClause = self.buildSpatialClause(
+                lyr, boundingBoxGeometry, boundingBoxCrs
+            )
             if bboxClause == "":
                 continue
             filterExpression = self.adaptFilter(lyr, bboxClause, behavior)
@@ -120,18 +130,23 @@ class AssignBoundingBoxFilterToLayersAlgorithm(QgsProcessingAlgorithm):
         )
         return clause.join([originalFilter, bboxClause])
 
-    def buildSpatialClause(self, lyr, boundingBoxGeometry):
-        geometryColumn = QgsDataSourceUri(
-            lyr.dataProvider().dataSourceUri()
-        ).geometryColumn()
-        if geometryColumn == "":
+    def buildSpatialClause(self, lyr, boundingBoxGeometry, boundingBoxCrs=None):
+        if not lyr.isSpatial():
             return ""
-        epsg = lyr.crs().authid().replace("EPSG:", "SRID=")
-        GeometryHandler().reprojectFeature(boundingBoxGeometry, lyr.crs())
-        geomEwkt = " ; ".join([epsg, boundingBoxGeometry.asWkt()])
-        return """ST_INTERSECTS({geom}, ST_GEOMFROMEWKT('{ewkt}'))""".format(
-            geom=geometryColumn, ewkt=geomEwkt
+        if (
+            lyr.providerType() == "postgres"
+            and QgsDataSourceUri(lyr.dataProvider().dataSourceUri()).geometryColumn()
+            == ""
+        ):
+            return ""
+        # The geometry is transformed to the CRS of each layer on a copy (the
+        # former in-place reprojection carried over from one layer to the next).
+        clause = spatialFilterSubset(
+            lyr,
+            boundingBoxGeometry,
+            boundingBoxCrs if boundingBoxCrs is not None else QgsProject.instance().crs(),
         )
+        return clause or ""
 
     def name(self):
         """

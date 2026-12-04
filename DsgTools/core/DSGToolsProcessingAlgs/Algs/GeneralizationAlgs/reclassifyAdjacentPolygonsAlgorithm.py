@@ -29,9 +29,13 @@ from DsgTools.core.DSGToolsProcessingAlgs.Algs.ValidationAlgs.validationAlgorith
 )
 from DsgTools.core.DSGToolsProcessingAlgs.algRunner import AlgRunner
 
-from qgis.PyQt.QtCore import QCoreApplication
+from qgis.PyQt.QtCore import QCoreApplication, QMetaType
 
 from qgis.core import (
+    QgsCoordinateTransform,
+    QgsProject,
+    QgsVectorLayerUtils,
+    QgsWkbTypes,
     QgsFeature,
     QgsFeatureSink,
     QgsProcessing,
@@ -59,6 +63,9 @@ class ReclassifyAdjacentPolygonsAlgorithm(ValidationAlgorithm):
     MIN_AREA = "MIN_AREA"
     GENERALIZATION_RULES = "GENERALIZATION_RULES"
     COMMIT_OUTPUT_FEATURES = "COMMIT_OUTPUT_FEATURES"
+    # CRS of the processed cache layer (that of the vegetation layer), set in
+    # processAlgorithm; the write-back transforms to each layer's CRS.
+    resultCrs = None
 
     DEFAULT_RULES = json.dumps(
         {
@@ -436,6 +443,7 @@ class ReclassifyAdjacentPolygonsAlgorithm(ValidationAlgorithm):
         multiStepFeedback.setProgressText(
             self.tr("Writing results back to original layers")
         )
+        self.resultCrs = cacheLyr.sourceCrs()
         self.writeBackToLayers(
             cacheLyr=cacheLyr,
             classFieldName=classFieldName,
@@ -540,69 +548,39 @@ class ReclassifyAdjacentPolygonsAlgorithm(ValidationAlgorithm):
         feedback,
         commitChanges=False,
     ):
-        """Write result features back to a single layer, preserving
-        original attributes where possible by matching via centroid."""
-        # Build spatial index of original features for attribute lookup
-        origIndex = QgsSpatialIndex()
-        origDict = {}
-        for feat in lyr.getFeatures():
-            origIndex.addFeature(feat)
-            origDict[feat.id()] = feat
+        """Write result features back to a single layer by UPDATING the
+        original features, in one edit command.
 
-        classFieldIdx = lyr.fields().indexFromName(classFieldName)
+        Each result polygon inherits the identity of the original feature it
+        overlaps most (greedy over the overlap areas, each original used once):
+        that original keeps its primary key and attributes and only gets the
+        new geometry and class (changeGeometry/changeAttributeValue, and
+        nothing when both are unchanged). Only a result polygon without an
+        available original is inserted (QgsVectorLayerUtils.createFeature, so
+        the provider fills its own key, such as the dsg_id of the SAP 3.0
+        versioned layers), and only an original that no result inherits is
+        deleted. Deleting everything and inserting it again, as before, gave
+        every polygon a new identity (and a null dsg_id on dsgversioning),
+        which breaks the lineage of a versioned base."""
+        plan = self.planWriteBack(lyr, resultFeats, classFieldName, feedback)
+        if plan is None:
+            return
+        changedGeoms, changedClass, newFeats, deleteIds = plan
+        if not (changedGeoms or changedClass or newFeats or deleteIds):
+            feedback.pushInfo(self.tr("  %s: nothing changed.") % label)
+            return
 
         lyr.startEditing()
         lyr.beginEditCommand("Reclassify adjacent polygons - %s" % label)
-
-        # Delete all existing features
-        allIds = list(origDict.keys())
-        if allIds:
-            lyr.deleteFeatures(allIds)
-
-        # Identify primary key / UUID fields that need unique values
-        pkIdxSet = set()
-        for i in range(lyr.fields().count()):
-            field = lyr.fields().at(i)
-            name = field.name().lower()
-            # "id" fields that are text (UUID) need regeneration
-            if name == "id" and field.type() in (10,):  # QVariant.String
-                pkIdxSet.add(i)
-        # Provider primary keys (e.g. the integer "fid" of a GeoPackage) must
-        # never be copied from the neighbour feature: several output features
-        # may match the same original, which breaks the uniqueness constraint
-        # on commit. Leave them unset so the provider assigns a new value.
-        providerPkIdxSet = set(lyr.dataProvider().pkAttributeIndexes())
-
-        # Add result features, copying attributes from best-matching original
-        newFeats = []
-        for srcFeat in resultFeats:
-            if feedback.isCanceled():
-                break
-            newFeat = QgsFeature(lyr.fields())
-            newFeat.setGeometry(srcFeat.geometry())
-
-            # Find original feature whose centroid is closest
-            centroid = srcFeat.geometry().centroid()
-            if not centroid.isEmpty():
-                nearest = origIndex.nearestNeighbor(centroid.asPoint(), 1)
-                if nearest:
-                    origFeat = origDict[nearest[0]]
-                    for i in range(lyr.fields().count()):
-                        if i in providerPkIdxSet:
-                            continue
-                        newFeat.setAttribute(i, origFeat.attribute(i))
-
-            # Override class field with the result value
-            if classFieldIdx >= 0:
-                newFeat.setAttribute(classFieldIdx, srcFeat[classFieldName])
-            # Regenerate UUID primary keys to avoid duplicates
-            for pkIdx in pkIdxSet:
-                newFeat.setAttribute(pkIdx, str(uuid.uuid4()))
-            newFeats.append(newFeat)
-
+        classFieldIdx = lyr.fields().indexFromName(classFieldName)
+        for fid, geom in changedGeoms.items():
+            lyr.changeGeometry(fid, geom)
+        for fid, value in changedClass.items():
+            lyr.changeAttributeValue(fid, classFieldIdx, value)
         if newFeats:
-            lyr.addFeatures(newFeats, QgsFeatureSink.Flag.FastInsert)
-
+            lyr.addFeatures(newFeats)
+        if deleteIds:
+            lyr.deleteFeatures(list(deleteIds))
         lyr.endEditCommand()
         if commitChanges:
             if not lyr.commitChanges():
@@ -611,9 +589,148 @@ class ReclassifyAdjacentPolygonsAlgorithm(ValidationAlgorithm):
                     % (label, "; ".join(lyr.commitErrors()))
                 )
         feedback.pushInfo(
-            self.tr("  %s: %d features written%s.")
-            % (label, len(newFeats), " and committed" if commitChanges else "")
+            self.tr(
+                "  %s: %d geometries and %d classes updated, %d features added, %d deleted%s."
+            )
+            % (
+                label,
+                len(changedGeoms),
+                len(changedClass),
+                len(newFeats),
+                len(deleteIds),
+                " and committed" if commitChanges else "",
+            )
         )
+
+    def planWriteBack(self, lyr, resultFeats, classFieldName, feedback, resultCrs=None):
+        """(changed geometries {fid: geom}, changed classes {fid: value},
+        new features, fids to delete) that turn `lyr` into `resultFeats`
+        keeping the identity of the originals; None when canceled."""
+        resultCrs = resultCrs if resultCrs is not None else self.resultCrs
+        transform = None
+        if (
+            resultCrs is not None
+            and resultCrs.isValid()
+            and lyr.crs().isValid()
+            and resultCrs != lyr.crs()
+        ):
+            transform = QgsCoordinateTransform(
+                resultCrs, lyr.crs(), QgsProject.instance()
+            )
+        isMulti = QgsWkbTypes.isMultiType(lyr.wkbType())
+        classFieldIdx = lyr.fields().indexFromName(classFieldName)
+
+        origIndex = QgsSpatialIndex()
+        origDict = {}
+        for feat in lyr.getFeatures():
+            geom = feat.geometry()
+            if geom.isNull() or geom.isEmpty():
+                # Without geometry the algorithm says nothing about it: kept.
+                continue
+            origIndex.addFeature(feat)
+            origDict[feat.id()] = feat
+
+        results = []
+        for srcFeat in resultFeats:
+            geom = QgsGeometry(srcFeat.geometry())
+            if geom.isNull() or geom.isEmpty():
+                continue
+            if transform is not None:
+                geom.transform(transform)
+            if isMulti:
+                geom.convertToMultiType()
+            results.append((geom, srcFeat[classFieldName]))
+
+        # Overlap of every (result, original) pair that intersects.
+        pairs = []
+        for resultIdx, (geom, _) in enumerate(results):
+            if feedback.isCanceled():
+                return None
+            engine = QgsGeometry.createGeometryEngine(geom.constGet())
+            engine.prepareGeometry()
+            for fid in origIndex.intersects(geom.boundingBox()):
+                origGeom = origDict[fid].geometry()
+                if not engine.intersects(origGeom.constGet()):
+                    continue
+                area = geom.intersection(origGeom).area()
+                if area > 0:
+                    pairs.append((area, resultIdx, fid))
+        pairs.sort(key=lambda item: (-item[0], item[1], item[2]))
+
+        heirOf = {}
+        usedFids = set()
+        bestOrigOf = {}
+        for area, resultIdx, fid in pairs:
+            bestOrigOf.setdefault(resultIdx, fid)
+            if resultIdx in heirOf or fid in usedFids:
+                continue
+            heirOf[resultIdx] = fid
+            usedFids.add(fid)
+
+        changedGeoms, changedClass, newFeats = {}, {}, []
+        pkIdxSet = set(lyr.primaryKeyAttributes()) | set(
+            lyr.dataProvider().pkAttributeIndexes()
+        )
+        for resultIdx, (geom, classValue) in enumerate(results):
+            fid = heirOf.get(resultIdx)
+            if fid is not None:
+                orig = origDict[fid]
+                # Topological equality: the dissolve may only have moved the
+                # start vertex, which is not a change worth a versioned write.
+                if not geom.isGeosEqual(orig.geometry()):
+                    changedGeoms[fid] = geom
+                if classFieldIdx >= 0 and not self._sameValue(
+                    orig[classFieldName], classValue
+                ):
+                    changedClass[fid] = classValue
+                continue
+            # A polygon no original can give its identity to: a new feature,
+            # with the attributes of the original it overlaps most (or the
+            # nearest one), never its keys.
+            refFid = bestOrigOf.get(resultIdx)
+            if refFid is None:
+                centroid = geom.centroid()
+                nearest = (
+                    origIndex.nearestNeighbor(centroid.asPoint(), 1)
+                    if not centroid.isEmpty()
+                    else []
+                )
+                refFid = nearest[0] if nearest else None
+            attributes = {}
+            if refFid is not None:
+                ref = origDict[refFid]
+                for i in range(lyr.fields().count()):
+                    if i in pkIdxSet or self._isUuidIdField(lyr, i):
+                        continue
+                    attributes[i] = ref.attribute(i)
+            if classFieldIdx >= 0:
+                attributes[classFieldIdx] = classValue
+            newFeat = QgsVectorLayerUtils.createFeature(lyr, geom, attributes)
+            for i in range(lyr.fields().count()):
+                if self._isUuidIdField(lyr, i) and i not in pkIdxSet:
+                    newFeat.setAttribute(i, str(uuid.uuid4()))
+            newFeats.append(newFeat)
+        deleteIds = set(origDict.keys()) - usedFids
+        return changedGeoms, changedClass, newFeats, deleteIds
+
+    @staticmethod
+    def _sameValue(a, b):
+        """Class values compare across int/float/text (the merged and
+        dissolved cache may type the field differently)."""
+        if a == b:
+            return True
+        if a is None or b is None:
+            return False
+        try:
+            return float(a) == float(b)
+        except (TypeError, ValueError):
+            return str(a) == str(b)
+
+    @staticmethod
+    def _isUuidIdField(lyr, idx):
+        """EDGV text "id" (UUID) column: a new feature needs a new value."""
+        field = lyr.fields().at(idx)
+        return field.name().lower() == "id" and field.type() == QMetaType.Type.QString
 
     def parseGeneralizationRules(self, rulesJson, defaultMinArea, feedback):
         nonGrowingClasses = set()
