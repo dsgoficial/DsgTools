@@ -1,15 +1,21 @@
 # CHANGELOG
 
-## 5.3.5 - dev
+## 5.4.0 - dev
 
 Novas Funcionalidades:
 
+- As ferramentas passam a reconhecer a camada versionada do SAP 3.0 (provedor `dsgversioning`, do SAP Operador) e a camada de GeoPackage do modo campo: a identidade da camada (schema e tabela) sai do provedor de cada uma, e não só do PostGIS. Valem o filtro espacial e o filtro por seleção, a reclassificação do menu de aquisição, a ferramenta de seleção genérica, a estatística de regras e os algoritmos de gestão de camadas (ações, aliases, filtro por retângulo envolvente, estilo condicional, valor padrão, campo de expressão, regras de formatação, mapa de valores, grupos, temas e estilos QML). Antes, os filtros pulavam a camada versionada em silêncio, porque só reconheciam o provedor `postgres`;
 - A senha de servidor e de conexão passa a ser guardada no gerenciador de autenticação do QGIS, cifrada pela senha mestra: o configurador de servidores grava só a referência (authcfg). As entradas antigas, que guardavam a senha nas configurações do QGIS, migram sozinhas, e só depois de a conexão ser testada com a credencial guardada; se o teste falha, nada é apagado e a migração tenta de novo. Sem senha mestra, a senha não é salva e é pedida ao conectar;
 - Proteção ao abrir projeto de terceiro: símbolos SVG, imagens, figuras de prancha e formulários de edição que o projeto aponta na rede só são buscados em destinos permitidos, inclusive depois de redirecionamento e quando o endereço sai de expressão. Os provedores de dados (WMS, WMTS, XYZ, WFS, BDGEx), o próprio QGIS e os outros plugins não passam pela proteção. Configuração em dsgtools/security/ (resourceMode: block, warn ou off, padrão block; allowedHosts: lista de host, host:porta ou .domínio);
 - Inspeção de camadas ao carregar: formulário de edição remoto de destino não permitido, com XML inválido, acima de 256 níveis de aninhamento ou de 5 MiB passa a usar o formulário gerado pelo QGIS, e símbolos SVG ou imagens remotos são sinalizados na barra de mensagens;
 
 Melhorias:
 
+- Barra de revisão: na camada versionada do SAP 3.0, as marcas da grade ficam no buffer de edição e são salvas uma vez (botão de salvar a revisão, ao desligar a barra ou ao fechar o QGIS), em vez de um salvamento por clique. Cada salvamento ali é uma geração nova do clone da atividade, e o "Desfazer último salvamento" do SAP Operador desfazia a marca em vez da edição do operador. Nos outros provedores (PostGIS, GeoPackage, memória) segue um commit por clique;
+- Reclassificar polígonos adjacentes (Reclassify Adjacent Polygons) atualiza a geometria e a classe das feições que já existem e só insere ou apaga o que nasce ou some, num único comando de edição, em vez de apagar todas e reinserir o resultado. A feição mantém a identidade (o `dsg_id` da camada versionada) e o resultado sem mudança não abre edição;
+- Atualizar a altitude da pista (Update Runway Altitude) grava pelo buffer de edição da camada, num comando que se desfaz, em vez de escrever direto no provedor;
+- Extração de pontos cotados (Extract Spot Elevation) com equidistância menor que 2 m (carta 1:2.000) arredonda o MDE a uma casa decimal, e o campo cota sai decimal: com curva de 1 m toda cota inteira é múltipla da equidistância, e o algoritmo descartava todos os candidatos. Só a cota múltipla exata de uma curva é descartada. Com 2 m ou mais nada muda;
+- Os modelos `muvd_add_vertex` e `muvd_add_unshared_vertex_on_shared_edges` deixam de trazer a credencial do banco na fonte das camadas de entrada: o QGIS pede a credencial, ou usa a configuração de autenticação, ao abrir;
 - As camadas PostGIS carregadas a partir de servidor com a credencial guardada levam o authcfg na fonte, e não a senha, então o projeto salvo (.qgs) deixa de conter a senha. A credencial passada direto ao conectar, como a do usuário temporário do SAP, continua na fonte da camada, porque expira e é revogada ao fim da atividade;
 - Os comandos SQL do PostGIS passam a ser compostos pelo driver do banco, o que aceita nome de banco, schema, tabela, estilo, usuário e senha com aspas, barra invertida, ponto e vírgula ou letra maiúscula. Para nomes minúsculos simples o SQL gerado é o mesmo de antes;
 - Remove a integração com o FME (Run Remote FME Workspace, Run FME SAP Workspace e o widget FME Manager). A conversão de modelagens roda no Processing desde a 4.18.0 (Convert Databases). Quem chamar dsgtools:runremotefme ou dsgtools:runfmesap, em modelo ou workflow, recebe algoritmo inexistente;
