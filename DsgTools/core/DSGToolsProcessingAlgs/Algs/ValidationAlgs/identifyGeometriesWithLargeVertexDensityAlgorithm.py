@@ -40,6 +40,7 @@ from qgis.core import (
 )
 
 from ...algRunner import AlgRunner
+from DsgTools.core.GeometricTools.geometryHandler import SEARCH_RADIUS_SEGMENTS
 from .validationAlgorithm import ValidationAlgorithm
 from ..Help.algorithmHelpCreator import HTMLHelpCreator as help
 
@@ -174,7 +175,7 @@ class IdentifyGeometriesWithLargeVertexDensityAlgorithm(ValidationAlgorithm):
             if feedback.isCanceled():
                 return None
             geom = feat.geometry()
-            buffer = geom.buffer(searchRadius, -1)
+            buffer = geom.buffer(searchRadius, SEARCH_RADIUS_SEGMENTS)
             bufferBB = buffer.boundingBox()
             request = (
                 QgsFeatureRequest()
