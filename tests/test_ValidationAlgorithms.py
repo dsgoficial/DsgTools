@@ -1890,6 +1890,139 @@ class Tester(unittest.TestCase):
             },
         )
 
+    def test_identifydangles_ponta_ligada_a_entrada(self):
+        """
+        Na camada de fronteira, a ponta que toca outra feição da entrada, inclusive no
+        interior dela, está ligada, mesmo com um filtro no raio: o ramal curto que sai
+        do meio da ferrovia e acaba na via (filtro) não é solto. Ponta livre e ponta a
+        5 m do filtro, sem tocar nada, continuam soltas. Fora da camada de fronteira o
+        resultado não muda. Cenário do Orto 2.5, com IGNORE_DANGLES_ON_UNSEGMENTED_LINES
+        ligado como o identifysmallfirstorderdangles o chama.
+        """
+        my = 1 / 110852.4  # grau por metro na latitude
+        y, branch = -30.02, 3e-05  # ramal de cerca de 3,3 m
+
+        def layer(name, lines):
+            lyr = QgsVectorLayer("LineString?crs=EPSG:4674", name, "memory")
+            feats = []
+            for pts in lines:
+                feat = QgsFeature(lyr.fields())
+                feat.setGeometry(
+                    QgsGeometry.fromPolylineXY([QgsPointXY(px, py) for px, py in pts])
+                )
+                feats.append(feat)
+            lyr.dataProvider().addFeatures(feats)
+            lyr.updateExtents()
+            return lyr
+
+        railways = layer(
+            "infra_ferrovia_l",
+            [
+                # principal partida em x=-51.23, onde o F4 sai de um ponto que é
+                # extremidade de três linhas
+                ((-51.24, y), (-51.23, y)),
+                ((-51.23, y), (-51.21, y)),
+                ((-51.238, y), (-51.238, y + branch)),  # F1, ponta livre
+                ((-51.225, y), (-51.225, y + branch)),  # F2, acaba na via R1
+                ((-51.23, y), (-51.23, y + branch)),  # F4, acaba na via R3
+                ((-51.22, y), (-51.22, y + branch)),  # F5, acaba a 5 m da via R5
+            ],
+        )
+        roads = layer(
+            "infra_via_deslocamento_l",
+            [
+                ((-51.225, y + branch), (-51.225, -30.005)),  # R1
+                ((-51.23, y + branch), (-51.23, -30.005)),  # R3
+                ((-51.22, y + branch + 5 * my), (-51.22, -30.005)),  # R5
+            ],
+        )
+        cases = {
+            "F1 ponta livre": (-51.238, y + branch),
+            "F2 ponta no interior da principal, via a 3,3 m": (-51.225, y),
+            "F2 ponta na via": (-51.225, y + branch),
+            "F4 ponta no vértice partilhado": (-51.23, y),
+            "F4 ponta na via": (-51.23, y + branch),
+            "F5 ponta a 5 m da via, sem tocar": (-51.22, y + branch),
+            "F5 ponta no interior da principal, via a 8,3 m": (-51.22, y),
+        }
+
+        def run(algName, parameters):
+            context = QgsProcessingContext()
+            context.setProject(QgsProject.instance())
+            output = self.runAlg(
+                algName, dict(parameters, FLAGS="memory:"), context=context
+            )
+            return context.getMapLayer(output) if isinstance(output, str) else output
+
+        def flagged(inputIsBoundaryLayer):
+            output = run(
+                "dsgtools:identifydangles",
+                {
+                    "INPUT": railways,
+                    "SELECTED": False,
+                    "INPUT_IS_BOUDARY_LAYER": inputIsBoundaryLayer,
+                    "TOLERANCE": 0.0001,
+                    "LINEFILTERLAYERS": [roads],
+                    "POLYGONFILTERLAYERS": [],
+                    "IGNORE_DANGLES_ON_UNSEGMENTED_LINES": True,
+                },
+            )
+            points = [f.geometry().asPoint() for f in output.getFeatures()]
+            return {
+                name: any(
+                    abs(p.x() - cx) < 1e-9 and abs(p.y() - cy) < 1e-9
+                    for p in points
+                )
+                for name, (cx, cy) in cases.items()
+            }
+
+        self.assertEqual(
+            flagged(True),
+            {
+                "F1 ponta livre": True,
+                "F2 ponta no interior da principal, via a 3,3 m": False,
+                "F2 ponta na via": False,
+                "F4 ponta no vértice partilhado": False,
+                "F4 ponta na via": False,
+                "F5 ponta a 5 m da via, sem tocar": True,
+                "F5 ponta no interior da principal, via a 8,3 m": False,
+            },
+        )
+        # sem camada de fronteira o algoritmo aponta quase-encontro, e o
+        # comportamento não mudou: a via no raio aponta a ponta, toque ela ou não.
+        self.assertEqual(
+            flagged(False),
+            {
+                "F1 ponta livre": True,
+                "F2 ponta no interior da principal, via a 3,3 m": True,
+                "F2 ponta na via": True,
+                "F4 ponta no vértice partilhado": False,
+                "F4 ponta na via": True,
+                "F5 ponta a 5 m da via, sem tocar": True,
+                "F5 ponta no interior da principal, via a 8,3 m": True,
+            },
+        )
+        # o caminho de produção: o ramal ligado à rede e à via não é ponta solta
+        # pequena; o de ponta livre e o que para a 5 m da via continuam.
+        output = run(
+            "dsgtools:identifysmallfirstorderdangles",
+            {
+                "INPUT": railways,
+                "SELECTED": False,
+                "MIN_LENGTH": 5e-05,
+                "SEARCH_RADIUS": 0.0001,
+                "LINEFILTERLAYERS": [roads],
+                "POLYGONFILTERLAYERS": [],
+                "GEOGRAPHIC_BOUNDARY": None,
+            },
+        )
+        self.assertEqual(
+            sorted(
+                round(f.geometry().vertexAt(0).x(), 4) for f in output.getFeatures()
+            ),
+            [-51.238, -51.22],
+        )
+
     def test_identifyunsharedvertexonintersectionsalgorithm(self):
         self.assertEqual(
             self.testAlg("dsgtools:identifyunsharedvertexonintersectionsalgorithm"), ""
