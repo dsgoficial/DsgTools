@@ -159,7 +159,7 @@ class HierarchicalSnapLayerOnLayerAndUpdateAlgorithm(ValidationAlgorithm):
                     behavior=self.algRunner.MoveEndPointsOnlyPreferClosestPoint
                     if snapStructure[referenceLayerName]["originalLayer"].geometryType()
                     == Qgis.GeometryType.Line
-                    else item["snap"],
+                    else item["mode"],
                     context=context,
                     feedback=multiStepFeedback,
                 )
