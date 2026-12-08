@@ -223,6 +223,7 @@ class IdentifyDanglesAlgorithm(ValidationAlgorithm):
         # filter pointList with filterLayer
         dangleSet = set()
         relatedDict = dict()
+        nearFilterSet = set()
 
         if filterLayer:
             currentStep += 1
@@ -237,8 +238,15 @@ class IdentifyDanglesAlgorithm(ValidationAlgorithm):
                 multiStepFeedback,
                 inputIsBoundaryLayer=inputIsBoundaryLayer,
             )
-            dangleSet = dangleSet.union(danglesWithFilterLayersSet)
-            pointSet = pointSet.difference(dangleSet)
+            if inputIsBoundaryLayer:
+                # Na camada de fronteira, a ponta com filtro no raio que não o toca
+                # ainda pode estar ligada a outra feição da entrada (o ramal curto
+                # que sai do meio de outra linha e acaba no filtro). Quem decide é
+                # a etapa da própria camada.
+                nearFilterSet = danglesWithFilterLayersSet
+            else:
+                dangleSet = dangleSet.union(danglesWithFilterLayersSet)
+                pointSet = pointSet.difference(dangleSet)
         # filter with own layer
         currentStep += 1
         multiStepFeedback.setCurrentStep(currentStep)
@@ -251,6 +259,7 @@ class IdentifyDanglesAlgorithm(ValidationAlgorithm):
             ignoreDanglesOnUnsegmentedLines=ignoreDanglesOnUnsegmentedLines,
             inputIsBoundaryLayer=inputIsBoundaryLayer,
             relatedDict=relatedDict,
+            nearFilterSet=nearFilterSet,
             searchRadius=searchRadius,
             feedback=multiStepFeedback,
         )
@@ -384,11 +393,18 @@ class IdentifyDanglesAlgorithm(ValidationAlgorithm):
         ignoreDanglesOnUnsegmentedLines: bool = False,
         inputIsBoundaryLayer: bool = False,
         relatedDict: dict = None,
+        nearFilterSet: set = None,
         feedback: QgsProcessingMultiStepFeedback = None,
     ) -> set:
+        """
+        nearFilterSet: pontas que a etapa do filtro apontou na camada de fronteira
+        (filtro no raio, nenhum tocado). São soltas, a menos que toquem outra feição
+        da entrada.
+        """
         inputLayerDangles = set()
         nPoints = len(pointSet)
         relatedDict = dict() if relatedDict is None else relatedDict
+        nearFilterSet = set() if nearFilterSet is None else nearFilterSet
         if nPoints == 0:
             return inputLayerDangles
         localTotal = 100 / nPoints
@@ -427,6 +443,9 @@ class IdentifyDanglesAlgorithm(ValidationAlgorithm):
                         intersectCount += 1
             if intersectCount > 1:
                 return None
+            if inputIsBoundaryLayer and point in nearFilterSet:
+                # filtro no raio sem tocar e nenhuma outra feição da entrada na ponta
+                return point
             if inputIsBoundaryLayer and touchesFilter(point):
                 # Na camada de fronteira toda linha tem de se ligar a um elemento da
                 # entrada ou dos filtros: a ponta que toca um filtro está ligada, como
@@ -476,7 +495,8 @@ class IdentifyDanglesAlgorithm(ValidationAlgorithm):
         number of intersections of the point with the neighbors, it is a dangle.
         When the input is a boundary layer, a point that intersects at least one
         filter feature is connected, so it is only a dangle when it intersects no
-        filter feature and some filter feature lies within the search radius.
+        filter feature and some filter feature lies within the search radius;
+        processAlgorithm still drops it if it touches another input feature.
 
         Returns the set containing the dangles.
         """
