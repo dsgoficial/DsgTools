@@ -2794,7 +2794,7 @@ class ExtractElevationPoints(QgsProcessingAlgorithm):
             geomWkb = geom.asWkb()
             if geomWkb in featDict:
                 continue
-            buffer = geom.buffer(1e-5, -1)
+            buffer = geom.buffer(1e-5, geometryHandler.SEARCH_RADIUS_SEGMENTS)
             bbox = buffer.boundingBox()
             nFeats = sum(
                 1
