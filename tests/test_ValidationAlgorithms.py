@@ -1908,7 +1908,11 @@ class Tester(unittest.TestCase):
             for pts in lines:
                 feat = QgsFeature(lyr.fields())
                 feat.setGeometry(
-                    QgsGeometry.fromPolylineXY([QgsPointXY(px, py) for px, py in pts])
+                    QgsGeometry.fromWkt(
+                        "LineString ({0})".format(
+                            ", ".join("{0:.10f} {1:.10f}".format(px, py) for px, py in pts)
+                        )
+                    )
                 )
                 feats.append(feat)
             lyr.dataProvider().addFeatures(feats)
