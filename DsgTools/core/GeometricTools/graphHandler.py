@@ -718,9 +718,11 @@ def buildAuxFlowGraph(
             add_edge_from_graph_to_digraph(G, DiG, n0, n1)
         fixedOutNodeSet.add(node)
 
+    remainingEdges = nEdges - len(list(DiG.edges))
+    if remainingEdges == 0:
+        return DiG
     if multiStepFeedback is not None:
         multiStepFeedback.setCurrentStep(2)
-        remainingEdges = nEdges - len(list(DiG.edges))
         stepSize = 100 / remainingEdges
         currentEdge = 0
 
