@@ -134,10 +134,10 @@ class IdentifySmallFirstOrderDanglesAlgorithm(ValidationAlgorithm):
             return {self.FLAGS: self.flag_id}
         # Compute the number of steps to display within the progress bar and
         # get features from source
-        # 8: o corpo percorre setCurrentStep(0) ate setCurrentStep(7).
+        # 7, e nao 5: o corpo percorre setCurrentStep(0) ate setCurrentStep(6).
         # Declarar menos passos do que se percorre faz o QgsProcessingMultiStepFeedback
         # reportar progresso acima de 100 por cento.
-        feedbackTotal = 8
+        feedbackTotal = 7
         algRunner = AlgRunner()
         multiStepFeedback = QgsProcessingMultiStepFeedback(feedbackTotal, feedback)
         multiStepFeedback.setCurrentStep(0)
@@ -195,28 +195,6 @@ class IdentifySmallFirstOrderDanglesAlgorithm(ValidationAlgorithm):
         if nDangles == 0:
             return {self.FLAGS: self.flag_id}
         multiStepFeedback.setCurrentStep(5)
-        # Ponta que toca uma feicao das camadas de filtro nao e livre. O identifydangles
-        # a devolve mesmo assim quando outra feicao fica dentro do raio: a outra ponta
-        # de um trecho mais curto que o raio poe a propria rede no buffer
-        # (bufferCount != intersectCount), e um segundo filtro no raio que a ponta nao
-        # toca faz candidateCount != bufferCount. Os poligonos entram pela fronteira,
-        # como no filtro do identifydangles.
-        filterLyrList = list(lineFilterLyrList) + [
-            algRunner.runBoundary(inputLayer=lyr, context=context)
-            for lyr in polygonFilterLyrList
-        ]
-        for filterLyr in filterLyrList:
-            if multiStepFeedback.isCanceled() or dangleLyr.featureCount() == 0:
-                break
-            dangleLyr = algRunner.runExtractByLocation(
-                inputLyr=dangleLyr,
-                intersectLyr=filterLyr,
-                predicate=AlgRunner.Disjoint,
-                context=context,
-            )
-        if dangleLyr.featureCount() == 0:
-            return {self.FLAGS: self.flag_id}
-        multiStepFeedback.setCurrentStep(6)
         candidates = algRunner.runExtractByLocation(
             inputLyr=disjointInputsFromExplodedLines,
             intersectLyr=dangleLyr,
@@ -225,7 +203,7 @@ class IdentifySmallFirstOrderDanglesAlgorithm(ValidationAlgorithm):
         )
         if candidates.featureCount() == 0:
             return {self.FLAGS: self.flag_id}
-        multiStepFeedback.setCurrentStep(7)
+        multiStepFeedback.setCurrentStep(6)
         multiStepFeedback.setProgressText(self.tr("Raising flags..."))
         flagLambda = lambda x: self.flagFeature(
             x.geometry(),
