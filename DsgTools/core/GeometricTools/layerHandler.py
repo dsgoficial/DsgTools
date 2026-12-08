@@ -1694,9 +1694,19 @@ class LayerHandler(QObject):
             if not onlySelected
             else QgsProcessingFeatureSourceDefinition(inputLyr.id(), True)
         )
-        incrementedLayer = algRunner.runAddAutoIncrementalField(
-            usedInput, context, feedback=multiStepFeedback
-        )
+        if inputLyr.fields().indexOf("featid") < 0:
+            incrementedLayer = algRunner.runAddAutoIncrementalField(
+                usedInput, context, feedback=multiStepFeedback
+            )
+        elif not onlySelected:
+            # The input already carries featid (e.g. a unified layer, where
+            # featid + layer identify the original feature). Recreating it fails
+            # on QGIS >= 3.44 and, before that, the original values were kept.
+            incrementedLayer = inputLyr
+        else:
+            incrementedLayer = algRunner.runSaveSelectedFeatures(
+                inputLyr, context, feedback=multiStepFeedback
+            )
         multiStepFeedback.setCurrentStep(1)
         multiStepFeedback.pushInfo(self.tr("Building auxiliar search structures"))
         edgeSpatialIdx, edgeIdDict = self.buildEdgesAuxStructure(
