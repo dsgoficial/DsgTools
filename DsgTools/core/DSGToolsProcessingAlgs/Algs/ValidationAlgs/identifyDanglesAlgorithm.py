@@ -49,6 +49,11 @@ from qgis.core import (
 from .validationAlgorithm import ValidationAlgorithm
 from ..Help.algorithmHelpCreator import HTMLHelpCreator as help
 
+# Segmentos por quarto de círculo do raio de busca em volta de cada ponta. Com -1 o
+# GEOS 3.14 (QGIS 4) devolve um losango de 4 vértices, que perde as feições na
+# diagonal (com raio 2 a área cai de 12,57 para 8).
+SEARCH_RADIUS_SEGMENTS = 8
+
 
 class IdentifyDanglesAlgorithm(ValidationAlgorithm):
     INPUT = "INPUT"
@@ -401,7 +406,7 @@ class IdentifyDanglesAlgorithm(ValidationAlgorithm):
             qgisPoint.fromWkb(point)
             geomEngine = QgsGeometry.createGeometryEngine(qgisPoint.constGet())
             geomEngine.prepareGeometry()
-            buffer = qgisPoint.buffer(searchRadius, -1)
+            buffer = qgisPoint.buffer(searchRadius, SEARCH_RADIUS_SEGMENTS)
             bufferBB = buffer.boundingBox()
             # search radius to narrow down candidates
             request = QgsFeatureRequest().setFilterRect(bufferBB)
@@ -494,7 +499,7 @@ class IdentifyDanglesAlgorithm(ValidationAlgorithm):
             qgisPoint.fromWkb(point)
             # qgisPoint = QgsGeometry.fromPointXY(point)
             # search radius to narrow down candidates
-            buffer = qgisPoint.buffer(searchRadius, -1)
+            buffer = qgisPoint.buffer(searchRadius, SEARCH_RADIUS_SEGMENTS)
             bufferBB = buffer.boundingBox()
             # if there is only one feat in candidateIds, that means that it is not a dangle
             for id in spatialIdx.intersects(bufferBB):
