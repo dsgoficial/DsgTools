@@ -23,13 +23,21 @@
 from qgis.PyQt.QtCore import QCoreApplication
 
 from DsgTools.core.GeometricTools.layerHandler import LayerHandler
+from qgis.analysis import QgsGeometrySnapper
 from qgis.core import (
+    QgsFeature,
+    QgsFeatureRequest,
+    QgsGeometry,
     QgsProcessing,
     QgsProcessingMultiStepFeedback,
     QgsProcessingParameterBoolean,
     QgsProcessingParameterDistance,
     QgsProcessingParameterVectorLayer,
     QgsProcessingFeatureSourceDefinition,
+    QgsProcessingUtils,
+    QgsRectangle,
+    QgsSpatialIndex,
+    QgsVectorLayer,
 )
 
 from ...algRunner import AlgRunner
@@ -149,14 +157,14 @@ class AdjustNetworkConnectivityAlgorithm(ValidationAlgorithm):
                 layer=inputLyr.name()
             )
         )
-        snappedDangles = algRunner.runSnapGeometriesToLayer(
-            inputLayer=dangleLyr,
-            referenceLayer=originalSegments,
+        snappedDangles = self.snapDanglesToTargets(
+            dangleLyr=dangleLyr,
+            originalSegments=QgsProcessingUtils.mapLayerFromString(
+                originalSegments, context
+            ),
             tol=tol,
-            context=context,
-            feedback=multiStepFeedback,
-            behavior=algRunner.PreferClosestDoNotInsertNewVertices,
-            is_child_algorithm=True,
+            inputLyr=inputLyr,
+            onlySelected=onlySelected,
         )
 
         multiStepFeedback.setCurrentStep(6)
@@ -259,6 +267,90 @@ class AdjustNetworkConnectivityAlgorithm(ValidationAlgorithm):
             )
 
         return {}
+
+    def snapDanglesToTargets(
+        self, dangleLyr, originalSegments, tol, inputLyr, onlySelected=False
+    ):
+        """
+        Ajusta cada ponta solta ao ponto mais próximo das linhas que não tocam
+        pontas, como o native:snapgeometries no modo "prefer closest point, don't
+        insert new vertices", e funde num só os alvos a menos de tol um do outro.
+        Dois alvos a menos de tol não podem entrar juntos no snap da entrada: com
+        InsertExtraVerticesWhereRequired, o snapper insere o alvo vizinho no último
+        segmento da linha, que passa a ir e voltar sobre a base. A ponta cujo alvo
+        foi fundido é movida aqui ao alvo que ficou, porque ele pode estar a mais de
+        tol dela e o snap da entrada não a alcançaria.
+        Retorna a camada de pontos com os alvos, referência do snap da entrada.
+        """
+        snapper = QgsGeometrySnapper(originalSegments)
+        targetIdx = QgsSpatialIndex()
+        targetList = []
+        moveDict = dict()
+        for feat in dangleLyr.getFeatures():
+            geom = feat.geometry()
+            if geom is None or geom.isEmpty():
+                continue
+            dangle = geom.asPoint()
+            snapped = snapper.snapGeometry(
+                geom, tol, QgsGeometrySnapper.SnapMode.PreferClosestNoExtraVertices
+            ).asPoint()
+            searchRect = QgsRectangle(snapped, snapped).buffered(tol)
+            nearIds = [
+                i
+                for i in targetIdx.intersects(searchRect)
+                if targetList[i].distance(snapped) <= tol
+            ]
+            if nearIds:
+                nearest = min(nearIds, key=lambda i: targetList[i].distance(snapped))
+                target = targetList[nearest]
+            else:
+                target = snapped
+                targetIdx.addFeature(len(targetList), QgsRectangle(snapped, snapped))
+                targetList.append(snapped)
+            if target != dangle:
+                moveDict[(dangle.x(), dangle.y())] = target
+        self.moveDanglesToTargets(inputLyr, moveDict, onlySelected)
+        targetLyr = QgsVectorLayer("Point", "targets", "memory")
+        targetLyr.setCrs(dangleLyr.crs())
+        targetFeats = []
+        for point in targetList:
+            targetFeat = QgsFeature()
+            targetFeat.setGeometry(QgsGeometry.fromPointXY(point))
+            targetFeats.append(targetFeat)
+        targetLyr.dataProvider().addFeatures(targetFeats)
+        targetLyr.updateExtents()
+        return targetLyr
+
+    def moveDanglesToTargets(self, inputLyr, moveDict, onlySelected=False):
+        """
+        Move para o alvo os vértices da entrada que estão exatamente na ponta solta
+        (só a própria linha tem vértice ali, senão a ponta não seria solta).
+        """
+        if not moveDict:
+            return
+        selectedIds = set(inputLyr.selectedFeatureIds()) if onlySelected else None
+        if not inputLyr.isEditable():
+            inputLyr.startEditing()
+        inputLyr.beginEditCommand(self.tr("Moving dangles to their targets"))
+        for (x, y), target in moveDict.items():
+            request = QgsFeatureRequest().setFilterRect(
+                QgsRectangle(x, y, x, y).buffered(1e-9)
+            )
+            for feat in inputLyr.getFeatures(request):
+                if selectedIds is not None and feat.id() not in selectedIds:
+                    continue
+                geom = feat.geometry()
+                vertexIdxList = [
+                    i
+                    for i, vertex in enumerate(geom.vertices())
+                    if vertex.x() == x and vertex.y() == y
+                ]
+                if not vertexIdxList:
+                    continue
+                for i in vertexIdxList:
+                    geom.moveVertex(target.x(), target.y(), i)
+                inputLyr.changeGeometry(feat.id(), geom)
+        inputLyr.endEditCommand()
 
     def name(self):
         """

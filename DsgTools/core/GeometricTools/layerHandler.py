@@ -1046,15 +1046,17 @@ class LayerHandler(QObject):
             if feedback is not None and feedback.isCanceled():
                 break
             if id not in deleteSet:
-                buffer = feat.geometry().buffer(searchRadius, -1)
+                buffer = feat.geometry().buffer(searchRadius, SEARCH_RADIUS_SEGMENTS)
                 bufferBB = buffer.boundingBox()
                 # gets candidates from spatial index
                 candidateIds = spatialIdx.intersects(bufferBB)
                 for fid in candidateIds:
+                    # o teste é contra o candidato: só descarta a ponta que está no
+                    # raio, não toda a que cai na caixa envolvente
                     if (
                         fid != id
                         and fid not in deleteSet
-                        and buffer.intersects(feat.geometry())
+                        and buffer.intersects(idDict[fid].geometry())
                     ):
                         deleteSet.add(fid)
             if feedback is not None:
