@@ -311,7 +311,6 @@
                      core/GeometricTools/geometryHandler.py \
                      core/GeometricTools/graphHandler.py \
                      core/GeometricTools/layerHandler.py \
-                     core/GeometricTools/networkHandler.py \
                      core/GeometricTools/rasterHandler.py \
                      core/GeometricTools/spatialRelationsHandler.py \
                      core/GeometricTools/terrainHandler.py \
