@@ -449,17 +449,21 @@ class Tester(unittest.TestCase):
             ],
             "dsgtools:identifydangles": [
                 {
+                    # TYPE virou IGNORE_DANGLES_ON_UNSEGMENTED_LINES e IGNOREINNER
+                    # saiu (a busca na própria camada roda sempre) na refatoração
+                    # 4a563fa3. O algoritmo de então só apontava quase-encontro,
+                    # que é o INPUT_IS_BOUDARY_LAYER desligado.
                     "__comment": "'Normal' test: checks if it works.",
                     "FLAGS": "memory:",
-                    "IGNOREINNER": False,
+                    "IGNORE_DANGLES_ON_UNSEGMENTED_LINES": False,
                     "INPUT": self.getInputLayers(
                         "sqlite", "banco_capacitacao", ["cb_hid_trecho_drenagem_l"]
                     )[0],
+                    "INPUT_IS_BOUDARY_LAYER": False,
                     "LINEFILTERLAYERS": "",
                     "POLYGONFILTERLAYERS": "",
                     "SELECTED": False,
                     "TOLERANCE": 2,
-                    "TYPE": False,
                 }
             ],
             "dsgtools:identifyduplicatedpointsoncoverage": [
@@ -1695,8 +1699,62 @@ class Tester(unittest.TestCase):
     def test_identifysmallpolygons(self):
         self.assertEqual(self.testAlg("dsgtools:identifysmallpolygons"), "")
 
+    def comparePointLayersAsSets(self, output, expected, distTol=1e-5):
+        """
+        Compares two point layers as sets of points, regardless of feature order,
+        feature ids and attributes.
+        :param output: (QgsVectorLayer) layer to be checked.
+        :param expected: (QgsVectorLayer) layer to be used as reference.
+        :param distTol: (float) maximum distance for two points to match.
+        :return: (str) message containing the differences ("" if none).
+        """
+        if not isinstance(output, QgsVectorLayer) or not output.isValid():
+            return "Output is not a valid vector layer."
+        if not isinstance(expected, QgsVectorLayer) or not expected.isValid():
+            return "No valid expected output registered for the test."
+        unmatched = [f.geometry().asPoint() for f in output.getFeatures()]
+        missing = []
+        for feat in expected.getFeatures():
+            point = feat.geometry().asPoint()
+            idx = next(
+                (i for i, p in enumerate(unmatched) if p.distance(point) <= distTol),
+                None,
+            )
+            if idx is None:
+                missing.append(point)
+            else:
+                unmatched.pop(idx)
+        if not missing and not unmatched:
+            return ""
+        fmt = lambda pts: ", ".join("({0:.4f} {1:.4f})".format(p.x(), p.y()) for p in pts)
+        return "Missing points: [{0}]. Exceeding points: [{1}].".format(
+            fmt(missing), fmt(unmatched)
+        )
+
     def test_identifydangles(self):
-        self.assertEqual(self.testAlg("dsgtools:identifydangles"), "")
+        # A ordem das pontas não é contrato do identifydangles (sai da iteração de um
+        # set de WKB), e a do esperado, gravado pelo algoritmo anterior à
+        # refatoração 4a563fa3, é outra: mesmo com as 53 pontas certas, só 1 casa
+        # por id.
+        # A comparação por id do testAlg reprova a saída certa, e a aproximada não
+        # serve a ponto (área zero). Compara-se o conjunto de pontos. O campo reason
+        # fica de fora porque o esperado traz o nome antigo da camada
+        # (hid_trecho_drenagem_l).
+        algName = "dsgtools:identifydangles"
+        parameters = self.algorithmParameters(algName)
+        self.assertTrue(parameters)
+        for i, param in enumerate(parameters):
+            context = QgsProcessingContext()
+            context.setProject(QgsProject.instance())
+            output = self.runAlg(algName, param, context=context)
+            if isinstance(output, str):
+                output = context.getMapLayer(output)
+            expected = self.expectedOutput(algName, i + 1)
+            self.assertEqual(
+                self.comparePointLayersAsSets(output, expected),
+                "",
+                "Test #{0} for '{1}' has failed.".format(i + 1, algName),
+            )
 
     def test_identifyunsharedvertexonintersectionsalgorithm(self):
         self.assertEqual(
