@@ -41,6 +41,8 @@ from qgis.core import (
     QgsProcessingContext,
     QgsProcessingFeedback,
     QgsCoordinateReferenceSystem,
+    QgsFeature,
+    QgsGeometry,
 )
 
 from qgis.testing import unittest
@@ -1755,6 +1757,138 @@ class Tester(unittest.TestCase):
                 "",
                 "Test #{0} for '{1}' has failed.".format(i + 1, algName),
             )
+
+    def test_identifydangles_ponta_no_filtro(self):
+        """
+        Na camada de fronteira, a ponta que toca uma feição de filtro está ligada,
+        mesmo com outra feição da entrada ou um segundo filtro no raio. Ponta livre
+        e ponta perto de um filtro sem tocar continuam soltas. Fora da camada de
+        fronteira (só quase-encontro) o resultado não muda.
+        """
+        import math
+
+        lat = -30.0
+        my = 1 / 110852.4  # grau por metro na latitude
+        mx = 1 / (111320.0 * math.cos(math.radians(abs(lat))))  # na longitude
+
+        def layer(name, geomType, wktList):
+            lyr = QgsVectorLayer(
+                "{0}?crs=EPSG:4674".format(geomType), name, "memory"
+            )
+            feats = []
+            for wkt in wktList:
+                feat = QgsFeature(lyr.fields())
+                feat.setGeometry(QgsGeometry.fromWkt(wkt))
+                feats.append(feat)
+            lyr.dataProvider().addFeatures(feats)
+            lyr.updateExtents()
+            return lyr
+
+        def line(*pts):
+            return "LineString ({0})".format(
+                ", ".join("{0:.10f} {1:.10f}".format(x, y) for x, y in pts)
+            )
+
+        drainages, dams, waterBodyLines, waterBodyPolygons = [], [], [], []
+        cases = {}
+
+        def network(x, y):
+            drainages.append(line((x - 100 * mx, y), (x, y)))
+            drainages.append(line((x, y), (x + 100 * mx, y)))
+
+        # ponta na barragem; trecho de 3 m, a rede da outra ponta fica no raio
+        x, y = -51.00, lat
+        network(x, y)
+        drainages.append(line((x, y), (x, y + 3 * my)))
+        dams.append(line((x - 50 * mx, y + 3 * my), (x + 50 * mx, y + 3 * my)))
+        cases["toca filtro, entrada no raio"] = ((x, y + 3 * my), False)
+        # ponta na barragem; delimitador de massa d'água a 5 m, sem tocar
+        x, y = -51.10, lat
+        network(x, y)
+        drainages.append(line((x, y), (x, y + 50 * my)))
+        dams.append(line((x - 50 * mx, y + 50 * my), (x + 50 * mx, y + 50 * my)))
+        waterBodyLines.append(
+            line((x - 50 * mx, y + 55 * my), (x + 50 * mx, y + 55 * my))
+        )
+        cases["toca um filtro, segundo filtro no raio"] = ((x, y + 50 * my), False)
+        # ponta na fronteira do polígono de filtro; outra drenagem a 5 m
+        x, y = -51.25, lat
+        network(x, y)
+        drainages.append(line((x, y), (x, y + 50 * my)))
+        drainages.append(line((x + 5 * mx, y + 30 * my), (x + 5 * mx, y + 49 * my)))
+        y0 = y + 50 * my
+        waterBodyPolygons.append(
+            "Polygon (({0:.10f} {1:.10f}, {2:.10f} {1:.10f}, {2:.10f} {3:.10f}, "
+            "{0:.10f} {3:.10f}, {0:.10f} {1:.10f}))".format(
+                x - 0.0005, y0, x + 0.0005, y0 + 0.001
+            )
+        )
+        cases["toca fronteira do polígono, entrada no raio"] = ((x, y0), False)
+        # ponta livre
+        x, y = -51.15, lat
+        network(x, y)
+        drainages.append(line((x, y), (x, y + 50 * my)))
+        cases["ponta livre"] = ((x, y + 50 * my), True)
+        # ponta a 5 m da barragem, sem tocar
+        x, y = -51.20, lat
+        network(x, y)
+        drainages.append(line((x, y), (x, y + 50 * my)))
+        dams.append(line((x - 50 * mx, y + 55 * my), (x + 50 * mx, y + 55 * my)))
+        cases["ponta a 5 m do filtro, sem tocar"] = ((x, y + 50 * my), True)
+
+        inputLyr = layer("elemnat_trecho_drenagem_l", "LineString", drainages)
+        lineFilters = [
+            layer("infra_barragem_l", "LineString", dams),
+            layer("delimitador_massa_dagua_l", "LineString", waterBodyLines),
+        ]
+        polygonFilters = [
+            layer("cobter_massa_dagua_a", "Polygon", waterBodyPolygons)
+        ]
+
+        def flagged(inputIsBoundaryLayer):
+            context = QgsProcessingContext()
+            context.setProject(QgsProject.instance())
+            output = self.runAlg(
+                "dsgtools:identifydangles",
+                {
+                    "INPUT": inputLyr,
+                    "SELECTED": False,
+                    "INPUT_IS_BOUDARY_LAYER": inputIsBoundaryLayer,
+                    "TOLERANCE": 0.0001,
+                    "LINEFILTERLAYERS": lineFilters,
+                    "POLYGONFILTERLAYERS": polygonFilters,
+                    "IGNORE_DANGLES_ON_UNSEGMENTED_LINES": False,
+                    "FLAGS": "memory:",
+                },
+                context=context,
+            )
+            if isinstance(output, str):
+                output = context.getMapLayer(output)
+            points = [f.geometry().asPoint() for f in output.getFeatures()]
+            return {
+                name: any(
+                    abs(p.x() - cx) < 1e-9 and abs(p.y() - cy) < 1e-9
+                    for p in points
+                )
+                for name, ((cx, cy), _) in cases.items()
+            }
+
+        self.assertEqual(
+            flagged(True), {name: isDangle for name, (_, isDangle) in cases.items()}
+        )
+        # sem camada de fronteira o algoritmo aponta quase-encontro, e o
+        # comportamento não mudou: entrada ou segundo filtro no raio sem tocar
+        # ainda apontam a ponta; a ponta livre, longe de tudo, não.
+        self.assertEqual(
+            flagged(False),
+            {
+                "toca filtro, entrada no raio": True,
+                "toca um filtro, segundo filtro no raio": True,
+                "toca fronteira do polígono, entrada no raio": True,
+                "ponta livre": False,
+                "ponta a 5 m do filtro, sem tocar": True,
+            },
+        )
 
     def test_identifyunsharedvertexonintersectionsalgorithm(self):
         self.assertEqual(
