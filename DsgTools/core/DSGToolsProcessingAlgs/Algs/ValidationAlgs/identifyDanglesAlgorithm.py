@@ -26,6 +26,7 @@ from collections import defaultdict
 from typing import Dict, Tuple, Union
 
 from DsgTools.core.DSGToolsProcessingAlgs.algRunner import AlgRunner, runProcessing
+from DsgTools.core.GeometricTools.geometryHandler import SEARCH_RADIUS_SEGMENTS
 from DsgTools.core.GeometricTools.layerHandler import LayerHandler
 from qgis.PyQt.QtCore import QCoreApplication
 from qgis.core import (
@@ -48,11 +49,6 @@ from qgis.core import (
 
 from .validationAlgorithm import ValidationAlgorithm
 from ..Help.algorithmHelpCreator import HTMLHelpCreator as help
-
-# Segmentos por quarto de círculo do raio de busca em volta de cada ponta. Com -1 o
-# GEOS 3.14 (QGIS 4) devolve um losango de 4 vértices, que perde as feições na
-# diagonal (com raio 2 a área cai de 12,57 para 8).
-SEARCH_RADIUS_SEGMENTS = 8
 
 
 class IdentifyDanglesAlgorithm(ValidationAlgorithm):

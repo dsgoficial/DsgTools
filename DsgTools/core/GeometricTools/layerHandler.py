@@ -61,6 +61,7 @@ from qgis.PyQt.QtCore import QMetaType, QObject
 
 from .featureHandler import FeatureHandler
 from .geometryHandler import (
+    SEARCH_RADIUS_SEGMENTS,
     GeometryHandler,
     find_nan_or_inf_vertex_neighbor,
     make_valid,
@@ -1815,7 +1816,7 @@ class LayerHandler(QObject):
             if multiStepFeedback.isCanceled():
                 break
             pointGeom = pointFeat.geometry()
-            buffer = pointGeom.buffer(searchRadius, -1)
+            buffer = pointGeom.buffer(searchRadius, SEARCH_RADIUS_SEGMENTS)
             bufferBB = buffer.boundingBox()
             featId = pointFeat["featid"]
             # pointWkt is used as a key because it is unique and hashable
@@ -3358,7 +3359,7 @@ class LayerHandler(QObject):
             featBB = geom.boundingBox()
             for vertexFeat in vertexLyr.getFeatures(featBB):
                 vertexGeom = vertexFeat.geometry()
-                vertexBuffer = vertexGeom.buffer(searchRadius, -1)
+                vertexBuffer = vertexGeom.buffer(searchRadius, SEARCH_RADIUS_SEGMENTS)
                 if not vertexBuffer.intersects(geom):
                     continue
                 vertexSet.add(vertexGeom)

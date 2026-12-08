@@ -43,6 +43,12 @@ from qgis.core import (
 )
 from qgis.PyQt.QtCore import QObject
 
+# Segmentos por quarto de círculo do buffer que faz papel de raio de busca. Com -1 o
+# GEOS 3.14 (QGIS 4) devolve, em volta de um ponto, um losango de 4 vértices, e numa
+# linha deixa as pontas em bico: a feição a 0,85 r na diagonal fica fora. 8 é o
+# padrão do GEOS.
+SEARCH_RADIUS_SEGMENTS = 8
+
 geometry_creation_dict = {
     QgsWkbTypes.Type.Point: lambda x: QgsGeometry.fromPointXY(x),
     QgsWkbTypes.Type.MultiPoint: lambda x: QgsGeometry.fromMultiPointXY(x),
