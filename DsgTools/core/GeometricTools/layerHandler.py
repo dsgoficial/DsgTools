@@ -2241,16 +2241,24 @@ class LayerHandler(QObject):
 
         return mergedLayer
 
-    def reprojectLayer(self, layer, targetEpsg, output=None):
+    def reprojectLayer(
+        self, layer, targetEpsg, output=None, context=None, feedback=None
+    ):
         """
         Reprojects layer's CRS.
         :param : (QgsVectorLayer) layer to be reprojected.
         :param targetCrs: (QgsCoordinateReferenceSystem) CRS object for the
                           output layer.
         :param output: (QgsVectorLayer) layer accomodate reprojected layer.
+        :param context: (QgsProcessingContext) context that can resolve the
+                        input layer (required for temporary layers that are
+                        not in the project, e.g. a filtered output).
+        :param feedback: (QgsFeedback) QGIS progress tracking component.
         :return: (QgsVectorLayer) reprojected layer
         """
-        return AlgRunner().runReprojectLayer(layer, targetEpsg, output)
+        return AlgRunner().runReprojectLayer(
+            layer, targetEpsg, output, context=context, feedback=feedback
+        )
 
     def getMergedLayer(
         self,

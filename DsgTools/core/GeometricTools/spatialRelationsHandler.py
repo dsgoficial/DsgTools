@@ -1128,7 +1128,9 @@ class SpatialRelationsHandler(QObject):
                 raise Exception(self.tr("Layer not found on canvas."))
         projectCrs = QgsProject.instance().crs()
         if layer.crs() != projectCrs:
-            layer = lh.reprojectLayer(layer, projectCrs)
+            layer = lh.reprojectLayer(
+                layer, projectCrs, context=ctx, feedback=feedback
+            )
             layer.setName(layerName)
         return layer
 
