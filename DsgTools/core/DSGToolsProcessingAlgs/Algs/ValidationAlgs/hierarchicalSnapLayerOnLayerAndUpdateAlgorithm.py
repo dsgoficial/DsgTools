@@ -318,7 +318,7 @@ class HierarchicalSnapLayerOnLayerAndUpdateAlgorithm(ValidationAlgorithm):
             snapStructure[item["referenceLayer"]] = {
                 "originalLayer": lyr,
                 "tempLayer": insideLyr.clone(),
-                "outsideLayer": outsideLyr.clone(),
+                "outsideLayer": outsideLyr.clone() if outsideLyr is not None else None,
                 "snap": item["snap"],
                 "insideFeatureCount": insideLyr.featureCount(),
             }
