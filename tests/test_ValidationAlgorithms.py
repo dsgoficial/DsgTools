@@ -1676,6 +1676,126 @@ class Tester(unittest.TestCase):
     def test_identifyandfixinvalidgeometries(self):
         self.assertEqual(self.testAlg("dsgtools:identifyandfixinvalidgeometries"), "")
 
+    def _memoryLayerForFixTest(self, uri, name, rows):
+        from qgis.core import QgsFeature, QgsGeometry
+
+        lyr = QgsVectorLayer(uri, name, "memory")
+        feats = []
+        for wkt, nome in rows:
+            feat = QgsFeature(lyr.fields())
+            feat.setGeometry(QgsGeometry.fromWkt(wkt))
+            feat.setAttributes([nome])
+            feats.append(feat)
+        lyr.dataProvider().addFeatures(feats)
+        QgsProject.instance().addMapLayer(lyr)
+        return lyr
+
+    def _runFixInvalidGeometries(self, lyr):
+        context = QgsProcessingContext()
+        context.setProject(QgsProject.instance())
+        return processing.run(
+            "dsgtools:identifyandfixinvalidgeometries",
+            {
+                "INPUT": lyr,
+                "SELECTED": False,
+                "IGNORE_CLOSED": False,
+                "TYPE": True,
+                "FLAGS": "memory:",
+            },
+            None,
+            QgsProcessingFeedback(),
+            context,
+        )["FLAGS"]
+
+    def test_identifyandfixinvalidgeometries_fix_input(self):
+        """
+        TYPE=True must fix what make_valid can fix, keep the flag of what it
+        cannot fix and leave valid geometries untouched, whether or not the
+        layer is in edit mode.
+        """
+        square = (
+            "Polygon((-44.98 -23, -44.97 -23, -44.97 -22.99, -44.98 -22.99, -44.98 -23))"
+        )
+        bowtie = "Polygon((-45 -23, -44.99 -22.99, -44.99 -23, -45 -22.99, -45 -23))"
+        bowtieAndSquare = (
+            "MultiPolygon(((-45 -23, -44.99 -22.99, -44.99 -23, -45 -22.99, -45 -23)),"
+            "((-44.98 -23, -44.97 -23, -44.97 -22.99, -44.98 -22.99, -44.98 -23)))"
+        )
+        validMulti = (
+            "MultiPolygon(((-44.96 -23, -44.95 -23, -44.95 -22.99, -44.96 -22.99,"
+            " -44.96 -23)))"
+        )
+        selfCrossingLine = "LineString(-45 -23, -44.99 -22.99, -44.99 -23, -45 -22.99)"
+        layers = []
+        try:
+            for editing in (False, True):
+                polygons = self._memoryLayerForFixTest(
+                    "Polygon?crs=EPSG:4674&field=nome:string",
+                    "fix_polygons",
+                    [(bowtie, "bowtie"), (square, "square")],
+                )
+                multi = self._memoryLayerForFixTest(
+                    "MultiPolygon?crs=EPSG:4674&field=nome:string",
+                    "fix_multipolygons",
+                    [(bowtieAndSquare, "bowtie_and_square"), (validMulti, "valid")],
+                )
+                lines = self._memoryLayerForFixTest(
+                    "LineString?crs=EPSG:4674&field=nome:string",
+                    "fix_lines",
+                    [(selfCrossingLine, "self_crossing")],
+                )
+                layers += [polygons, multi, lines]
+                if editing:
+                    for lyr in (polygons, multi, lines):
+                        lyr.startEditing()
+                untouched = {
+                    lyr.name(): {
+                        f["nome"]: f.geometry().asWkt()
+                        for f in lyr.getFeatures()
+                        if f["nome"] in ("square", "valid", "self_crossing")
+                    }
+                    for lyr in (polygons, multi, lines)
+                }
+                msg = "editing={0}".format(editing)
+
+                flags = self._runFixInvalidGeometries(polygons)
+                self.assertEqual(flags.featureCount(), 0, msg)
+                feats = list(polygons.getFeatures())
+                # the bowtie becomes two triangles; the square stays as it is
+                self.assertEqual(len(feats), 3, msg)
+                self.assertTrue(all(f.geometry().isGeosValid() for f in feats), msg)
+                self.assertAlmostEqual(
+                    sum(f.geometry().area() for f in feats), 1.5e-4, places=10
+                )
+                self.assertEqual([f["nome"] for f in feats].count("bowtie"), 2, msg)
+
+                flags = self._runFixInvalidGeometries(multi)
+                self.assertEqual(flags.featureCount(), 0, msg)
+                feats = list(multi.getFeatures())
+                self.assertTrue(all(f.geometry().isGeosValid() for f in feats), msg)
+                self.assertAlmostEqual(
+                    sum(f.geometry().area() for f in feats), 2.5e-4, places=10
+                )
+
+                # make_valid does not change a valid, non simple line: nothing
+                # is fixed and the original flag must be kept
+                flags = self._runFixInvalidGeometries(lines)
+                self.assertEqual(flags.featureCount(), 1, msg)
+                self.assertEqual(lines.featureCount(), 1, msg)
+
+                for lyr in (polygons, multi, lines):
+                    current = {
+                        f["nome"]: f.geometry().asWkt()
+                        for f in lyr.getFeatures()
+                        if f["nome"] in untouched[lyr.name()]
+                    }
+                    self.assertEqual(current, untouched[lyr.name()], msg)
+        finally:
+            for lyr in layers:
+                if lyr.isEditable():
+                    lyr.rollBack()
+                QgsProject.instance().removeMapLayer(lyr.id())
+
     def test_identifyduplicatedfeatures(self):
         self.assertEqual(self.testAlg("dsgtools:identifyduplicatedfeatures"), "")
 

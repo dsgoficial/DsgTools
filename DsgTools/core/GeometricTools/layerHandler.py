@@ -1389,31 +1389,49 @@ class LayerHandler(QObject):
             multiStepFeedback.setCurrentStep(0)
             multiStepFeedback.pushInfo(self.tr("Submitting tasks to thread..."))
 
+        if fixInput and not inputLyr.isEditable():
+            # changeGeometry is silently ignored on a layer that is not in edit
+            # mode, which would keep the invalid original next to its new parts
+            inputLyr.startEditing()
+
         def evaluate(feat):
             _newFeatSet = set()
             _deleteSet = set()
+            _changeGeomDict = dict()
             geom = feat.geometry()
             id = feat.id()
             flagDict = self.checkGeomIsValid(
                 geom, parameterDict, ignoreClosed, feedback
             )
             if not fixInput:
-                return flagDict, _newFeatSet, _deleteSet, feat
-            flagDict = dict()
+                return flagDict, _newFeatSet, _deleteSet, _changeGeomDict, feat
+            # the layer is changed only in the calling thread (below): its edit
+            # buffer is not thread safe
             outputGeomList = self.fixGeometryFromInput(
-                inputLyr, parameterDict, geometryType, _newFeatSet, feat, geom, id
+                inputLyr,
+                parameterDict,
+                geometryType,
+                _newFeatSet,
+                feat,
+                geom,
+                id,
+                changeGeomDict=_changeGeomDict,
             )
-            for g in outputGeomList:
-                flagDict.update(
-                    self.checkGeomIsValid(g, parameterDict, ignoreClosed, feedback)
-                )
+            if outputGeomList:
+                # the geometry was changed: flag only what is still invalid.
+                # When nothing changed, the original flags are kept.
+                flagDict = dict()
+                for g in outputGeomList:
+                    flagDict.update(
+                        self.checkGeomIsValid(g, parameterDict, ignoreClosed, feedback)
+                    )
             if geom.constGet() is None:
                 _deleteSet.add(id)
-                return flagDict, _newFeatSet, _deleteSet, feat
+                return flagDict, _newFeatSet, _deleteSet, _changeGeomDict, feat
             isValid, reason = geom.constGet().isValid()
             if "Too few points in geometry component" in reason:
                 _deleteSet.add(id)
-            return flagDict, _newFeatSet, _deleteSet, feat
+            return flagDict, _newFeatSet, _deleteSet, _changeGeomDict, feat
 
         for current, feat in enumerate(iterator):
             if feedback is not None and feedback.isCanceled():
@@ -1433,7 +1451,9 @@ class LayerHandler(QObject):
         for current, future in enumerate(concurrent.futures.as_completed(futures)):
             if feedback is not None and feedback.isCanceled():
                 break
-            output, _newFeatSet, _deleteSet, feat = future.result()
+            output, _newFeatSet, _deleteSet, _changeGeomDict, feat = future.result()
+            for changedId, changedGeom in _changeGeomDict.items():
+                inputLyr.changeGeometry(changedId, changedGeom)
             if output:
                 featIdText = (
                     f"{feat.id()}"
@@ -1480,8 +1500,23 @@ class LayerHandler(QObject):
         return flagDict
 
     def fixGeometryFromInput(
-        self, inputLyr, parameterDict, geometryType, newFeatSet, feat, geom, id
+        self,
+        inputLyr,
+        parameterDict,
+        geometryType,
+        newFeatSet,
+        feat,
+        geom,
+        id,
+        changeGeomDict=None,
     ):
+        """
+        Fixes geom with make_valid. The first output part replaces the
+        feature's geometry (or goes to changeGeomDict[id], when given, to be
+        applied later by the caller); the other parts become new features in
+        newFeatSet. Returns the list of output geometries, or [] when the fix
+        does not change the geometry.
+        """
         originalGeometry = QgsGeometry(geom)
         geom.removeDuplicateNodes(useZValues=parameterDict["hasZValues"])
         fixedGeom = make_valid(geom)
@@ -1499,7 +1534,10 @@ class LayerHandler(QObject):
             )
         ):
             if idx == 0:
-                inputLyr.changeGeometry(id, newGeom)
+                if changeGeomDict is None:
+                    inputLyr.changeGeometry(id, newGeom)
+                else:
+                    changeGeomDict[id] = newGeom
             else:
                 newFeat = QgsVectorLayerUtils.createFeature(inputLyr, newGeom, attrMap)
                 newFeatSet.add(newFeat)

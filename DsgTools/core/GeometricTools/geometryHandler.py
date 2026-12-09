@@ -934,8 +934,8 @@ def make_valid(geom: QgsGeometry) -> QgsGeometry:
         return geom
     if not geom.isMultipart():
         newGeom = fix_geom_vertices(geom)
-        newGeom.makeValid()
-        return newGeom
+        # QgsGeometry.makeValid() returns a new geometry; it does not fix in place
+        return newGeom.makeValid()
 
     parts = geom.asGeometryCollection()
     if not parts:
@@ -952,8 +952,7 @@ def make_valid(geom: QgsGeometry) -> QgsGeometry:
         newPart = fix_geom_vertices(partGeom)
         newGeom.addPartGeometry(newPart)  # Use addPartGeometry instead of addPart
 
-    newGeom.makeValid()
-    return newGeom
+    return newGeom.makeValid()
 
 
 def fix_geom_vertices(newGeom: QgsGeometry) -> QgsGeometry:
