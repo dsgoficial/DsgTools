@@ -1710,8 +1710,9 @@ class Tester(unittest.TestCase):
     def test_identifyandfixinvalidgeometries_fix_input(self):
         """
         TYPE=True must fix what make_valid can fix, keep the flag of what it
-        cannot fix and leave valid geometries untouched, whether or not the
-        layer is in edit mode.
+        cannot fix, flag each feature the fix split into more than one feature
+        and each part below the minimum area, and leave valid geometries
+        untouched, whether or not the layer is in edit mode.
         """
         square = (
             "Polygon((-44.98 -23, -44.97 -23, -44.97 -22.99, -44.98 -22.99, -44.98 -23))"
@@ -1726,6 +1727,18 @@ class Tester(unittest.TestCase):
             " -44.96 -23)))"
         )
         selfCrossingLine = "LineString(-45 -23, -44.99 -22.99, -44.99 -23, -45 -22.99)"
+        # bowtie with a lobe of about 0.01 m2, below the minimum part area
+        sliverBowtie = (
+            "Polygon((-44.92 -23, -44.82 -23, -44.82 -22.9, -44.919999 -23.000001,"
+            " -44.92 -23))"
+        )
+
+        def splitFlags(flags, featid, msg):
+            reasons = [
+                f["reason"] for f in flags.getFeatures() if str(f["featid"]) == featid
+            ]
+            self.assertEqual(len(reasons), flags.featureCount(), msg)
+            return reasons
         layers = []
         try:
             for editing in (False, True):
@@ -1744,9 +1757,14 @@ class Tester(unittest.TestCase):
                     "fix_lines",
                     [(selfCrossingLine, "self_crossing")],
                 )
-                layers += [polygons, multi, lines]
+                slivers = self._memoryLayerForFixTest(
+                    "Polygon?crs=EPSG:4674&field=nome:string",
+                    "fix_slivers",
+                    [(sliverBowtie, "sliver_bowtie")],
+                )
+                layers += [polygons, multi, lines, slivers]
                 if editing:
-                    for lyr in (polygons, multi, lines):
+                    for lyr in (polygons, multi, lines, slivers):
                         lyr.startEditing()
                 untouched = {
                     lyr.name(): {
@@ -1758,8 +1776,16 @@ class Tester(unittest.TestCase):
                 }
                 msg = "editing={0}".format(editing)
 
+                bowtieId = str(
+                    next(
+                        f.id() for f in polygons.getFeatures() if f["nome"] == "bowtie"
+                    )
+                )
                 flags = self._runFixInvalidGeometries(polygons)
-                self.assertEqual(flags.featureCount(), 0, msg)
+                # the only flag is the split of the bowtie, with its id
+                self.assertEqual(flags.featureCount(), 1, msg)
+                reasons = splitFlags(flags, bowtieId, msg)
+                self.assertIn("split the geometry into 2 features", reasons[0], msg)
                 feats = list(polygons.getFeatures())
                 # the bowtie becomes two triangles; the square stays as it is
                 self.assertEqual(len(feats), 3, msg)
@@ -1769,8 +1795,17 @@ class Tester(unittest.TestCase):
                 )
                 self.assertEqual([f["nome"] for f in feats].count("bowtie"), 2, msg)
 
+                multiId = str(
+                    next(
+                        f.id()
+                        for f in multi.getFeatures()
+                        if f["nome"] == "bowtie_and_square"
+                    )
+                )
                 flags = self._runFixInvalidGeometries(multi)
-                self.assertEqual(flags.featureCount(), 0, msg)
+                self.assertEqual(flags.featureCount(), 1, msg)
+                reasons = splitFlags(flags, multiId, msg)
+                self.assertIn("split the geometry into 3 features", reasons[0], msg)
                 feats = list(multi.getFeatures())
                 self.assertTrue(all(f.geometry().isGeosValid() for f in feats), msg)
                 self.assertAlmostEqual(
@@ -1782,6 +1817,23 @@ class Tester(unittest.TestCase):
                 flags = self._runFixInvalidGeometries(lines)
                 self.assertEqual(flags.featureCount(), 1, msg)
                 self.assertEqual(lines.featureCount(), 1, msg)
+
+                # the sliver bowtie: the split and the lobe below the minimum
+                # area are flagged once each, with the source id. When the
+                # lobe is the part that keeps the feature (the order of the
+                # parts is not fixed), both reasons share one flag point
+                sliverId = str(next(slivers.getFeatures()).id())
+                flags = self._runFixInvalidGeometries(slivers)
+                self.assertIn(flags.featureCount(), (1, 2), msg)
+                reasons = "".join(splitFlags(flags, sliverId, msg))
+                self.assertEqual(
+                    reasons.count("split the geometry into 2 features"), 1, msg
+                )
+                self.assertEqual(reasons.count("below the minimum"), 1, msg)
+                self.assertEqual(slivers.featureCount(), 2, msg)
+                self.assertTrue(
+                    all(f.geometry().isGeosValid() for f in slivers.getFeatures()), msg
+                )
 
                 for lyr in (polygons, multi, lines):
                     current = {

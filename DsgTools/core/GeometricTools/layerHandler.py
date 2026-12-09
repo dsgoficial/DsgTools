@@ -50,6 +50,7 @@ from qgis.core import (
     QgsProcessingUtils,
     QgsProject,
     QgsSpatialIndex,
+    QgsUnitTypes,
     QgsVectorLayer,
     QgsVectorLayerUtils,
     QgsWkbTypes,
@@ -69,6 +70,12 @@ from .geometryHandler import (
 
 
 class LayerHandler(QObject):
+    # A polygon part made by splitting an invalid geometry in the fix is flagged
+    # when its area is below this value (square meters, see fixedPartAreaM2): too
+    # small to be a feature at any mapping scale (1 m is the planimetric accuracy
+    # of the 1:2,000 scale), so it is most likely a sliver left by the fix.
+    FIXED_PART_MIN_AREA_M2 = 1.0
+
     def __init__(self, iface=None, parent=None):
         super(LayerHandler, self).__init__()
         self.parent = parent
@@ -1421,9 +1428,21 @@ class LayerHandler(QObject):
                 # the geometry was changed: flag only what is still invalid.
                 # When nothing changed, the original flags are kept.
                 flagDict = dict()
-                for g in outputGeomList:
-                    flagDict.update(
-                        self.checkGeomIsValid(g, parameterDict, ignoreClosed, feedback)
+                for idx, g in enumerate(outputGeomList):
+                    partFlagDict = self.checkGeomIsValid(
+                        g, parameterDict, ignoreClosed, feedback
+                    )
+                    if idx > 0:
+                        # the new feature has no id until the layer is saved:
+                        # the flag keeps the id of the source feature
+                        for partFlag in partFlagDict.values():
+                            partFlag["reason"] += self.tr(
+                                "(on a new feature created from this one by the fix)\n"
+                            )
+                    flagDict.update(partFlagDict)
+                if len(outputGeomList) > 1:
+                    self.flagSplitFixedGeometry(
+                        flagDict, outputGeomList, geometryType, inputLyr.crs()
                     )
             if geom.constGet() is None:
                 _deleteSet.add(id)
@@ -1474,6 +1493,73 @@ class LayerHandler(QObject):
             if feedback is not None:
                 feedback.setProgress(stepSize * current)
         return flagDict, newFeatSet, deleteFeatSet
+
+    def flagSplitFixedGeometry(self, flagDict, outputGeomList, geometryType, crs):
+        """
+        Flags a feature whose fixed geometry was split into more than one
+        feature (one flag, on the part that keeps the feature) and, for
+        polygons, each of those parts with area below FIXED_PART_MIN_AREA_M2.
+        """
+
+        def addFlag(geom, reason):
+            flagGeom = geom.pointOnSurface()
+            if flagGeom.isNull() or flagGeom.isEmpty():
+                flagGeom = QgsGeometry.fromPointXY(next(geom.vertices()).toQgsPointXY())
+            point = flagGeom.asPoint()
+            if point in flagDict:
+                flagDict[point]["reason"] += reason
+            else:
+                flagDict[point] = {"geom": flagGeom, "reason": reason}
+
+        addFlag(
+            outputGeomList[0],
+            self.tr(
+                "The fix split the geometry into {0} features: review the new "
+                "features created from this one.\n"
+            ).format(len(outputGeomList)),
+        )
+        if geometryType != Qgis.GeometryType.Polygon:
+            return
+        for g in outputGeomList:
+            area = self.fixedPartAreaM2(g, crs)
+            if area < self.FIXED_PART_MIN_AREA_M2:
+                addFlag(
+                    g,
+                    self.tr(
+                        "Part made by the fix has area {0:.3f} m2, below the "
+                        "minimum of {1} m2.\n"
+                    ).format(area, self.FIXED_PART_MIN_AREA_M2),
+                )
+
+    @staticmethod
+    def fixedPartAreaM2(geom, crs):
+        """
+        Area of geom in square meters. A sliver left by the fix can be a few
+        meters wide and kilometers long: the ellipsoidal area is ill
+        conditioned for it (3.3 m2 for a 0.12 m2 part measured in UTM), so a
+        projected crs is measured on its own plane and a geographic one on a
+        Lambert azimuthal equal-area plane centered on the part.
+        """
+        if not crs.isGeographic():
+            factor = QgsUnitTypes.fromUnitToUnitFactor(
+                crs.mapUnits(), Qgis.DistanceUnit.Meters
+            )
+            return geom.area() * factor * factor
+        center = geom.centroid()
+        if center.isNull() or center.isEmpty():
+            center = QgsGeometry.fromPointXY(next(geom.vertices()).toQgsPointXY())
+        center = center.asPoint()
+        equalArea = QgsCoordinateReferenceSystem.fromProj(
+            f"+proj=laea +lat_0={center.y()} +lon_0={center.x()} "
+            "+ellps=GRS80 +units=m +no_defs"
+        )
+        projected = QgsGeometry(geom)
+        projected.transform(
+            QgsCoordinateTransform(
+                crs, equalArea, QgsProject.instance().transformContext()
+            )
+        )
+        return projected.area()
 
     def checkGeomIsValid(self, geom, parameterDict, ignoreClosed, feedback=None):
         flagDict = dict()
