@@ -54,6 +54,22 @@ Ambos valem: o primeiro cobre casos de borda difíceis de montar com dados reais
 (empate de altura, banda em sela); o segundo prova que o algoritmo publicado
 realmente produz as flags esperadas.
 
+## Na CI
+
+O workflow `unittests` sobe a imagem `qgis/qgis:4.2` (`.docker/`) e roda os
+módulos pelo `run_local.py`, um processo por módulo. O job `test-desktop`, que é
+o check obrigatório da master, reprova quando falha um módulo da lista `PASSAM`
+do `.docker/exec.sh`; a lista `QUEBRADOS`, o estado conhecido abaixo, roda no
+mesmo job sem reprovar. Módulo que sai do estado conhecido passa para `PASSAM`.
+O job `test-desktop-qgis-stable` repete a lista `PASSAM` na versão estável mais
+nova do QGIS, sem reprovar.
+
+Para rodar igual à CI, com Docker:
+
+```bash
+cd .docker && ./start.sh && ./exec.sh && ./stop.sh
+```
+
 ## Estado conhecido
 
 Nem todo módulo aqui está saudável. Alguns testes congelaram enquanto o código

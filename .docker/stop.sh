@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-
-echo 'Stopping/killing containers'
-docker-compose kill
-docker-compose rm -f
+set -euo pipefail
+cd "$(dirname "$0")"
+echo 'Parando o container'
+docker compose down
