@@ -53,7 +53,7 @@ from DsgTools.core.Factories.LayerLoaderFactory.layerLoaderFactory import (
 )
 from qgis.testing import unittest
 
-from DsgTools.tests.algorithmsTestBase import AlgorithmsTest, GenericAlgorithmsTest
+from tests.algorithmsTestBase import AlgorithmsTest, GenericAlgorithmsTest
 
 
 class Tester(GenericAlgorithmsTest, AlgorithmsTest):

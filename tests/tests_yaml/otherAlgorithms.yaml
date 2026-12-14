@@ -13,6 +13,7 @@ tests:
         location: 'expected_outputs/createframeswithconstraintalgorithm/test_1/OUTPUT.geojson'
         name: TEMPORARY_OUTPUT
         type: vector
+        pk: inom
   - algorithm: dsgtools:gridzonegenerator
     name: Test (dsgtools:gridzonegenerator)
     params:

@@ -25,11 +25,28 @@ jobs:
         run: ./start.sh
       - name: Tests
         run: ./exec.sh
-      # Módulos com falhas já registradas em tests/README.md: rodam para que a
-      # melhora ou a piora apareça no log, mas não reprovam o job
-      - name: Tests with known failures
+      - name: Stop the environment
         if: always()
-        continue-on-error: true
+        run: ./stop.sh
+
+  # Módulos com falhas já registradas em tests/README.md: rodam para que a melhora
+  # ou a piora apareça no log, sem reprovar e sem atrasar o check obrigatório
+  test-desktop-known-failures:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    env:
+      QGIS_IMAGE: qgis/qgis:4.2
+    defaults:
+      run:
+        working-directory: .docker
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          submodules: 'true'
+      - name: Start the environment
+        run: ./start.sh
+      - name: Tests with known failures
         run: ./exec.sh quebrados
       - name: Stop the environment
         if: always()

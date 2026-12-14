@@ -57,10 +57,12 @@ realmente produz as flags esperadas.
 ## Na CI
 
 O workflow `unittests` sobe a imagem `qgis/qgis:4.2` (`.docker/`) e roda os
-módulos pelo `run_local.py`, um processo por módulo. O job `test-desktop`, que é
-o check obrigatório da master, reprova quando falha um módulo da lista `PASSAM`
-do `.docker/exec.sh`; a lista `QUEBRADOS`, o estado conhecido abaixo, roda no
-mesmo job sem reprovar. Módulo que sai do estado conhecido passa para `PASSAM`.
+módulos pelo `run_local.py`, um processo por módulo, vários em paralelo
+(`DSG_JOBS`, padrão: os núcleos da máquina). O job `test-desktop`, que é o check
+obrigatório da master, reprova quando falha um módulo da lista `PASSAM` do
+`.docker/exec.sh`; a lista `QUEBRADOS`, o estado conhecido abaixo, roda no job
+`test-desktop-known-failures`, em paralelo e sem reprovar. Módulo que sai do
+estado conhecido passa para `PASSAM`.
 O job `test-desktop-qgis-stable` repete a lista `PASSAM` na versão estável mais
 nova do QGIS e também reprova; para bloquear o merge na master, ele precisa estar
 entre os checks obrigatórios da proteção do branch.
@@ -96,18 +98,51 @@ seguiu, e só voltaram a ser visíveis quando passaram a ser executados de novo:
   `implementationVersion` devolve `""` para NULL; e saíram os testes de
   `getAggregationAttributes` e `makeValueRelationDict`, removidos como código morto em
   `ac0a7e48`. Os 62 testes passam.
-- Quebrados também na base `d6448e6f` (rodada de 2026-11-05 no QGIS 4.2.1), com as
-  mesmas falhas:
-  - `test_CustomButtonSetup`, `test_DsgToolsProcessingModel`, `test_ExternalFilesHandler`
-    e `test_OtherAlgorithms` não carregam: importam módulos ou nomes que não existem
-    mais (`CustomFeatureToolBox`, `DSGToolsProcessingAlgs.Models`, a classe
-    `ExternalFilesHandler`, `DsgTools.tests.algorithmsTestBase`).
-  - `test_ValidationAlgorithms`: 19 falhas e 2 erros, e o módulo grava nos GPKG de
-    `testing_datasets/` e `expected_outputs/`; restaure-os com
-    `git checkout -- tests/testing_datasets tests/expected_outputs` depois de rodá-lo.
-  - `test_identifyGapsAndOverlapsEdgeXor`: os 5 testes de cobertura leem a camada de
-    saída depois que o contexto do Processing a destruiu (`wrapped C/C++ object ...
-    has been deleted`).
+- `test_ValidationAlgorithms` segue fora da lista que reprova a CI: 15 dos 28 testes
+  falham (2026-12-14, QGIS 4.4.0), todos comparando a saída com a esperada; os dois
+  de simplificação pulam sem GRASS. Seis falham só pelo nome da camada no `reason`
+  (`cb_hid_corredeira_l` na saída, `hid_corredeira_l` no esperado). O
+  `buildpolygonsfromcenterpointsandboundariesalgorithm` acusa um defeito do
+  algoritmo: o campo `combined_attr` tem 200 caracteres e o valor combinado chega a
+  207. O módulo grava nos GPKG de `testing_datasets/` e `expected_outputs/`;
+  restaure-os com `git checkout -- tests/testing_datasets tests/expected_outputs`
+  depois de rodá-lo.
+- Consertados em 2026-12-14:
+  - `test_ValidationAlgorithms`, no harness: `testAlg` e `testingDataset` viraram
+    `runAlgorithmCheck` e `loadTestingDataset`, porque o unittest os rodava como
+    teste; o cache de camadas era da classe, e um teste que limpava o projeto
+    destruía as camadas do seguinte; o `addControlKey` devolvia uma camada que
+    morria com o contexto; os parâmetros de todos os algoritmos eram montados em
+    cada teste, abrindo as centenas de tabelas do SpatiaLite (o módulo caiu de
+    146 s para 46 s); algoritmos que alteram a entrada e não têm saída são
+    comparados pela própria entrada; e os fixtures ganharam os parâmetros que se
+    tornaram obrigatórios (`BUILD_CACHE`, `GROUP_BY_SPATIAL_PARTITION`,
+    `INVALID_POLYGON_LOCATION`, `UNUSED_BOUNDARY_LINES`).
+  - `test_networkGuard` esperava 5 s fixos por teste pelos downloads de SVG; agora
+    espera a rede aquietar (nenhuma requisição pendente há 0,3 s), de 56 s para 16 s.
+  - `test_CustomButtonSetup` e `test_DsgToolsProcessingModel` foram apagados: testavam
+    `customButtonSetup` e `DSGToolsProcessingAlgs.Models`, removidos do plugin em 2021
+    e 2024, sem substituto.
+  - `test_ExternalFilesHandler` testa o `ExternalFileDownloadProcessor` atual sem rede,
+    baixando de uma origem `file://` local e simulando a confirmação.
+  - `test_OtherAlgorithms` importava `DsgTools.tests.algorithmsTestBase` e o `nose2`.
+    No `algorithmsTestBase`, o `test_algorithms` era um gerador ao estilo do nose: o
+    unittest criava o gerador e passava sem rodar nenhum algoritmo do YAML. Agora cada
+    item do YAML roda num `subTest`, e o `check_algorithm` do YAML virou
+    `check_algorithm_definition`, que o `GenericAlgorithmsTest.check_algorithm`
+    escondia. As saídas esperadas de `createframeswithconstraintalgorithm` e
+    `gridzonegenerator`, de 2020, foram regeneradas: faltava a moldura `SD-22-V`, que
+    cobre 11.364 km² do polígono de entrada, e a grade deixou de ser densificada. As
+    molduras são comparadas pelo `inom`, porque a ordem de saída varia.
+  - `test_identifyGapsAndOverlapsEdgeXor` lia a camada de saída depois que o contexto
+    do Processing a destruía; agora a tira do contexto com `takeResultLayer`.
+  - `test_rasterHandler` usava mocks que nunca chegavam ao GDAL; agora usa um GeoTIFF
+    2x2 e camadas em memória reais.
+  - `test_graphHandler`: o `buildAuxFlowGraph` passou a exigir `nodeIdDict` e o
+    `featid` das arestas. No caso 3, o grafo esperado nunca foi consistente (repetia
+    `(17, 18)` e não tinha a aresta 17-26), e o teste passou a exigir um fluxo válido:
+    toda aresta orientada, sem ciclo, nascentes sem entrada, fozes sem saída e todo nó
+    escoando para uma foz.
 - Os demais módulos ainda usam `unittest.makeSuite` em `run_all()`. Não afeta o
   `run_local.py`, mas quebra em Python 3.13 por outros caminhos.
 

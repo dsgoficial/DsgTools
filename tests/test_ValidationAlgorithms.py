@@ -34,6 +34,7 @@ from osgeo import ogr
 
 import processing
 from qgis.utils import iface
+from qgis.core import QgsApplication, QgsMapLayer, QgsProcessingUtils
 from qgis.core import (
     QgsProject,
     QgsVectorLayer,
@@ -48,13 +49,42 @@ from qgis.core import (
 from qgis.testing import unittest
 
 
+class CamadasSobDemanda(dict):
+    """
+    Camadas de um banco (SpatiaLite ou GeoPackage) abertas só quando pedidas.
+    O banco de capacitação tem centenas de tabelas, e abrir todas a cada teste
+    para usar uma ou duas levava minutos.
+    """
+
+    def __init__(self, path):
+        super().__init__()
+        self.path = path
+        ds = ogr.Open(path)
+        self.nomes = {ds.GetLayer(i).GetName() for i in range(ds.GetLayerCount())}
+        ds = None
+
+    def __missing__(self, layername):
+        if layername not in self.nomes:
+            raise KeyError(layername)
+        layer = QgsVectorLayer(
+            "{0}|layername={1}".format(self.path, layername), layername, "ogr"
+        )
+        self[layername] = layer
+        return layer
+
+
 class Tester(unittest.TestCase):
 
     CURRENT_PATH = os.path.dirname(__file__)
     DEFAULT_ALG_PATH = os.path.join(
         CURRENT_PATH, "..", "core", "DSGToolsProcessingAlgs", "Algs", "ValidationAlgs"
     )
-    datasets = dict()
+
+    def setUp(self):
+        # Camadas lidas dos datasets, por teste: num dict da classe elas eram
+        # compartilhadas, e um teste que limpava o projeto destruía as camadas
+        # que o seguinte ainda usava ("Could not load source layer").
+        self.datasets = dict()
 
     def readAvailableAlgs(self, path):
         """
@@ -78,13 +108,7 @@ class Tester(unittest.TestCase):
         :param path: (str) path to the SpatiaLite database.
         :return: (dict) map to the SpatiaLite database's layers.
         """
-        layers = dict()
-        for layer in ogr.Open(path):
-            layername = layer.GetName()
-            layers[layername] = QgsVectorLayer(
-                "{0}|layername={1}".format(path, layername), layername, "ogr"
-            )
-        return layers
+        return CamadasSobDemanda(path)
 
     def readGeopackage(self, path):
         """
@@ -92,13 +116,7 @@ class Tester(unittest.TestCase):
         :param path: (str) path do the Geopackage database.
         :return: (dict) map to the Geopackage database's layers.
         """
-        layers = dict()
-        for layer in ogr.Open(path):
-            layername = layer.GetName()
-            layers[layername] = QgsVectorLayer(
-                "{0}|layername={1}".format(path, layername), layername, "ogr"
-            )
-        return layers
+        return CamadasSobDemanda(path)
 
     def readGeojson(self, path):
         """
@@ -115,7 +133,7 @@ class Tester(unittest.TestCase):
                 layers[layername] = QgsVectorLayer(fullPath, layername, "ogr")
         return layers
 
-    def testingDataset(self, driver, dataset):
+    def loadTestingDataset(self, driver, dataset):
         """
         Reads a dataset accordingly to its driver.
         :param driver: (str) driver's to be read.
@@ -198,7 +216,7 @@ class Tester(unittest.TestCase):
         """
         out = []
         # (vls) a map from layer name to vector layer read from database.
-        vls = self.testingDataset(driver, dataset)
+        vls = self.loadTestingDataset(driver, dataset)
         for l in layers:
             if idsToSelect is not None:
                 # vls[l].rollBack()
@@ -211,8 +229,17 @@ class Tester(unittest.TestCase):
                 out.append(lyr)
         return out
 
+    def skipUnlessGrass(self):
+        """O algoritmo roda o v.clean e o v.generalize do GRASS."""
+        alg = QgsApplication.processingRegistry().algorithmById("grass7:v.clean")
+        if alg is None or not alg.canExecute()[0]:
+            self.skipTest("GRASS não está instalado neste QGIS")
+
     def addControlKey(self, lyr):
-        return processing.run(
+        # a camada de saída pertence ao contexto, destruído no retorno: ela é
+        # tirada dele para sobreviver
+        context = QgsProcessingContext()
+        output = processing.run(
             "native:addautoincrementalfield",
             {
                 "INPUT": lyr,
@@ -224,9 +251,13 @@ class Tester(unittest.TestCase):
                 "SORT_NULLS_FIRST": False,
                 "OUTPUT": "memory:",
             },
-            context=QgsProcessingContext(),
+            context=context,
             feedback=QgsProcessingFeedback(),
         )["OUTPUT"]
+        if not isinstance(output, QgsMapLayer):
+            output = QgsProcessingUtils.mapLayerFromString(output, context)
+        context.temporaryLayerStore().takeMapLayer(output)
+        return output
 
     def addLayerToGroup(self, layer, groupname):
         """
@@ -252,7 +283,7 @@ class Tester(unittest.TestCase):
                  tests.
         """
         parameters = {
-            "dsgtools:topologicaldouglaspeuckerareasimplification": [
+            "dsgtools:topologicaldouglaspeuckerareasimplification": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "INPUTLAYERS": self.getInputLayers(
@@ -284,7 +315,7 @@ class Tester(unittest.TestCase):
                     "OUTPUT": "memory:",
                 },
             ],
-            "dsgtools:topologicaldouglaspeuckerlinesimplification": [
+            "dsgtools:topologicaldouglaspeuckerlinesimplification": lambda: [
                 {
                     "__comment": "First test: checks if it works.",
                     "INPUTLAYERS": self.getInputLayers(
@@ -316,7 +347,7 @@ class Tester(unittest.TestCase):
                     "OUTPUT": "memory:",
                 },
             ],
-            "dsgtools:identifyduplicatedfeatures": [
+            "dsgtools:identifyduplicatedfeatures": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "ATTRIBUTE_BLACK_LIST": [],
@@ -331,7 +362,7 @@ class Tester(unittest.TestCase):
                     "SELECTED": False,
                 }
             ],
-            "dsgtools:identifyoutofboundsangles": [
+            "dsgtools:identifyoutofboundsangles": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "FLAGS": "memory:",
@@ -344,7 +375,7 @@ class Tester(unittest.TestCase):
                     "TOLERANCE": 10,
                 }
             ],
-            "dsgtools:identifyoutofboundsanglesincoverage": [
+            "dsgtools:identifyoutofboundsanglesincoverage": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "FLAGS": "memory:",
@@ -355,7 +386,7 @@ class Tester(unittest.TestCase):
                     "TOLERANCE": 10,
                 }
             ],
-            "dsgtools:identifyanglesininvalidrangealgorithm": [
+            "dsgtools:identifyanglesininvalidrangealgorithm": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "FLAGS": "memory:",
@@ -367,7 +398,7 @@ class Tester(unittest.TestCase):
                     "MAX_ANGLE": 100,
                 }
             ],
-            "dsgtools:identifygaps": [
+            "dsgtools:identifygaps": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "FLAGS": "memory:",
@@ -379,7 +410,7 @@ class Tester(unittest.TestCase):
                     "SELECTED": False,
                 }
             ],
-            "dsgtools:identifyandfixinvalidgeometries": [
+            "dsgtools:identifyandfixinvalidgeometries": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works. This test does not check fixes!",
                     "FLAGS": "memory:",
@@ -391,7 +422,7 @@ class Tester(unittest.TestCase):
                     "TYPE": False,
                 }
             ],
-            "dsgtools:identifyduplicatedgeometries": [
+            "dsgtools:identifyduplicatedgeometries": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "FLAGS": "memory:",
@@ -403,7 +434,7 @@ class Tester(unittest.TestCase):
                     "SELECTED": False,
                 }
             ],
-            "dsgtools:identifyduplicatedlinesoncoverage": [
+            "dsgtools:identifyduplicatedlinesoncoverage": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "FLAGS": "memory:",
@@ -415,7 +446,7 @@ class Tester(unittest.TestCase):
                     "SELECTED": False,
                 }
             ],
-            "dsgtools:identifysmalllines": [
+            "dsgtools:identifysmalllines": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "FLAGS": "memory:",
@@ -426,7 +457,7 @@ class Tester(unittest.TestCase):
                     "TOLERANCE": 5,
                 }
             ],
-            "dsgtools:identifyduplicatedpolygonsoncoverage": [
+            "dsgtools:identifyduplicatedpolygonsoncoverage": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "FLAGS": "memory:",
@@ -438,7 +469,7 @@ class Tester(unittest.TestCase):
                     "SELECTED": False,
                 }
             ],
-            "dsgtools:identifysmallpolygons": [
+            "dsgtools:identifysmallpolygons": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "FLAGS": "memory:",
@@ -449,7 +480,7 @@ class Tester(unittest.TestCase):
                     "TOLERANCE": 625,
                 }
             ],
-            "dsgtools:identifydangles": [
+            "dsgtools:identifydangles": lambda: [
                 {
                     # TYPE virou IGNORE_DANGLES_ON_UNSEGMENTED_LINES e IGNOREINNER
                     # saiu (a busca na própria camada roda sempre) na refatoração
@@ -468,7 +499,7 @@ class Tester(unittest.TestCase):
                     "TOLERANCE": 2,
                 }
             ],
-            "dsgtools:identifyduplicatedpointsoncoverage": [
+            "dsgtools:identifyduplicatedpointsoncoverage": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "FLAGS": "memory:",
@@ -483,7 +514,7 @@ class Tester(unittest.TestCase):
                     "SELECTED": False,
                 }
             ],
-            "dsgtools:identifyoverlaps": [
+            "dsgtools:identifyoverlaps": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "FLAGS": "memory:",
@@ -493,7 +524,7 @@ class Tester(unittest.TestCase):
                     "SELECTED": False,
                 }
             ],
-            "dsgtools:identifyvertexnearedges": [
+            "dsgtools:identifyvertexnearedges": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works with polygon.",
                     "FLAGS": "memory:",
@@ -513,7 +544,7 @@ class Tester(unittest.TestCase):
                     "SELECTED": False,
                 },
             ],
-            "dsgtools:removeduplicatedfeatures": [
+            "dsgtools:removeduplicatedfeatures": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "ATTRIBUTE_BLACK_LIST": [],
@@ -527,7 +558,7 @@ class Tester(unittest.TestCase):
                     "SELECTED": False,
                 }
             ],
-            "dsgtools:removeduplicatedgeometries": [
+            "dsgtools:removeduplicatedgeometries": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "FLAGS": "memory:",
@@ -539,7 +570,7 @@ class Tester(unittest.TestCase):
                     "SELECTED": False,
                 }
             ],
-            "dsgtools:removesmalllines": [
+            "dsgtools:removesmalllines": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "INPUT": self.getInputLayers(
@@ -549,7 +580,7 @@ class Tester(unittest.TestCase):
                     "TOLERANCE": 5,
                 }
             ],
-            "dsgtools:removesmallpolygons": [
+            "dsgtools:removesmallpolygons": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "INPUT": self.getInputLayers(
@@ -559,7 +590,7 @@ class Tester(unittest.TestCase):
                     "TOLERANCE": 625,
                 }
             ],
-            "dsgtools:overlayelementswithareas": [
+            "dsgtools:overlayelementswithareas": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "BEHAVIOR": 0,
@@ -573,7 +604,7 @@ class Tester(unittest.TestCase):
                     "SELECTED_OVERLAY": False,
                 }
             ],
-            "dsgtools:deaggregategeometries": [
+            "dsgtools:deaggregategeometries": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "INPUT": self.getInputLayers(
@@ -585,7 +616,7 @@ class Tester(unittest.TestCase):
                     "SELECTED": False,
                 }
             ],
-            "dsgtools:dissolvepolygonswithsameattributes": [
+            "dsgtools:dissolvepolygonswithsameattributes": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "ATTRIBUTE_BLACK_LIST": [],
@@ -598,7 +629,7 @@ class Tester(unittest.TestCase):
                     "SELECTED": False,
                 }
             ],
-            "dsgtools:removeemptyandupdate": [
+            "dsgtools:removeemptyandupdate": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "INPUT": self.getInputLayers(
@@ -607,7 +638,7 @@ class Tester(unittest.TestCase):
                     "SELECTED": False,
                 }
             ],
-            "dsgtools:lineonlineoverlayer": [
+            "dsgtools:lineonlineoverlayer": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "INPUT": self.getInputLayers(
@@ -617,7 +648,7 @@ class Tester(unittest.TestCase):
                     "TOLERANCE": 1,
                 }
             ],
-            "dsgtools:mergelineswithsameattributeset": [
+            "dsgtools:mergelineswithsameattributeset": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "ATTRIBUTE_BLACK_LIST": ["OGC_FID"],
@@ -630,7 +661,7 @@ class Tester(unittest.TestCase):
                     "SELECTED": False,
                 }
             ],
-            "dsgtools:snaplayeronlayer": [
+            "dsgtools:snaplayeronlayer": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "BEHAVIOR": 0,
@@ -641,10 +672,11 @@ class Tester(unittest.TestCase):
                         "gpkg", "testes_sirgas2000_23s", ["camada_poligono_2"]
                     )[0],
                     "SELECTED": False,
+                    "BUILD_CACHE": False,
                     "TOLERANCE": 25,
                 }
             ],
-            "dsgtools:adjustnetworkconnectivity": [
+            "dsgtools:adjustnetworkconnectivity": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "INPUT": self.getInputLayers(
@@ -654,7 +686,7 @@ class Tester(unittest.TestCase):
                     "TOLERANCE": 2,
                 }
             ],
-            "dsgtools:identifyunsharedvertexonintersectionsalgorithm": [
+            "dsgtools:identifyunsharedvertexonintersectionsalgorithm": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "INPUT_LINES": self.getInputLayers(
@@ -667,7 +699,7 @@ class Tester(unittest.TestCase):
                     "FLAGS": "memory:",
                 }
             ],
-            "dsgtools:unbuildpolygonsalgorithm": [
+            "dsgtools:unbuildpolygonsalgorithm": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "INPUT_POLYGONS": self.getInputLayers(
@@ -685,13 +717,14 @@ class Tester(unittest.TestCase):
                     "OUTPUT_BOUNDARIES": "memory:",
                 }
             ],
-            "dsgtools:buildpolygonsfromcenterpointsandboundariesalgorithm": [
+            "dsgtools:buildpolygonsfromcenterpointsandboundariesalgorithm": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "INPUT_CENTER_POINTS": self.getInputLayers(
                         "geojson", "land_cover_layers", ["center_points_test1"]
                     )[0],
                     "SELECTED": False,
+                    "GROUP_BY_SPATIAL_PARTITION": False,
                     "ATTRIBUTE_BLACK_LIST": [],
                     "CONSTRAINT_LINE_LAYERS": self.getInputLayers(
                         "geojson", "land_cover_layers", ["fence", "road", "boundaries"]
@@ -702,6 +735,8 @@ class Tester(unittest.TestCase):
                     "GEOGRAPHIC_BOUNDARY": "",
                     "OUTPUT_POLYGONS": "memory:",
                     "FLAGS": "memory:",
+                    "INVALID_POLYGON_LOCATION": "memory:",
+                    "UNUSED_BOUNDARY_LINES": "memory:",
                 },
                 {
                     "__comment": "'Normal' test: checks if it works.",
@@ -709,6 +744,7 @@ class Tester(unittest.TestCase):
                         "geojson", "land_cover_layers", ["center_points_test2"]
                     )[0],
                     "SELECTED": False,
+                    "GROUP_BY_SPATIAL_PARTITION": False,
                     "ATTRIBUTE_BLACK_LIST": [],
                     "CONSTRAINT_LINE_LAYERS": self.getInputLayers(
                         "geojson", "land_cover_layers", ["fence", "road", "boundaries"]
@@ -719,6 +755,8 @@ class Tester(unittest.TestCase):
                     "GEOGRAPHIC_BOUNDARY": "",
                     "OUTPUT_POLYGONS": "memory:",
                     "FLAGS": "memory:",
+                    "INVALID_POLYGON_LOCATION": "memory:",
+                    "UNUSED_BOUNDARY_LINES": "memory:",
                 },
                 {
                     "__comment": "'Normal' test: checks if it works.",
@@ -726,6 +764,7 @@ class Tester(unittest.TestCase):
                         "geojson", "land_cover_layers", ["center_points_test3"]
                     )[0],
                     "SELECTED": False,
+                    "GROUP_BY_SPATIAL_PARTITION": False,
                     "ATTRIBUTE_BLACK_LIST": [],
                     "CONSTRAINT_LINE_LAYERS": self.getInputLayers(
                         "geojson", "land_cover_layers", ["fence", "road", "boundaries"]
@@ -736,6 +775,8 @@ class Tester(unittest.TestCase):
                     "GEOGRAPHIC_BOUNDARY": "",
                     "OUTPUT_POLYGONS": "memory:",
                     "FLAGS": "memory:",
+                    "INVALID_POLYGON_LOCATION": "memory:",
+                    "UNUSED_BOUNDARY_LINES": "memory:",
                 },
                 {
                     "__comment": "'Normal' test: checks if it works.",
@@ -743,6 +784,7 @@ class Tester(unittest.TestCase):
                         "geojson", "land_cover_layers", ["center_points_test4"]
                     )[0],
                     "SELECTED": False,
+                    "GROUP_BY_SPATIAL_PARTITION": False,
                     "ATTRIBUTE_BLACK_LIST": [],
                     "CONSTRAINT_LINE_LAYERS": self.getInputLayers(
                         "geojson", "land_cover_layers", ["fence", "road", "boundaries"]
@@ -753,6 +795,8 @@ class Tester(unittest.TestCase):
                     "GEOGRAPHIC_BOUNDARY": "",
                     "OUTPUT_POLYGONS": "memory:",
                     "FLAGS": "memory:",
+                    "INVALID_POLYGON_LOCATION": "memory:",
+                    "UNUSED_BOUNDARY_LINES": "memory:",
                 },
                 {
                     "__comment": "'Normal' test: checks if it works.",
@@ -760,6 +804,7 @@ class Tester(unittest.TestCase):
                         "geojson", "land_cover_layers", ["center_points_test5"]
                     )[0],
                     "SELECTED": False,
+                    "GROUP_BY_SPATIAL_PARTITION": False,
                     "ATTRIBUTE_BLACK_LIST": [],
                     "CONSTRAINT_LINE_LAYERS": self.getInputLayers(
                         "geojson", "land_cover_layers", ["fence", "road", "boundaries"]
@@ -770,6 +815,8 @@ class Tester(unittest.TestCase):
                     "GEOGRAPHIC_BOUNDARY": "",
                     "OUTPUT_POLYGONS": "memory:",
                     "FLAGS": "memory:",
+                    "INVALID_POLYGON_LOCATION": "memory:",
+                    "UNUSED_BOUNDARY_LINES": "memory:",
                 },
                 {
                     "__comment": "test 6 - same as test 1, but with geo bounds",
@@ -777,6 +824,7 @@ class Tester(unittest.TestCase):
                         "geojson", "land_cover_layers", ["center_points_test1"]
                     )[0],
                     "SELECTED": False,
+                    "GROUP_BY_SPATIAL_PARTITION": False,
                     "ATTRIBUTE_BLACK_LIST": [],
                     "CONSTRAINT_LINE_LAYERS": self.getInputLayers(
                         "geojson",
@@ -791,6 +839,8 @@ class Tester(unittest.TestCase):
                     )[0],
                     "OUTPUT_POLYGONS": "memory:",
                     "FLAGS": "memory:",
+                    "INVALID_POLYGON_LOCATION": "memory:",
+                    "UNUSED_BOUNDARY_LINES": "memory:",
                 },
                 {
                     "__comment": "test 7 - same as test 2, but with geo bounds",
@@ -798,6 +848,7 @@ class Tester(unittest.TestCase):
                         "geojson", "land_cover_layers", ["center_points_test2"]
                     )[0],
                     "SELECTED": False,
+                    "GROUP_BY_SPATIAL_PARTITION": False,
                     "ATTRIBUTE_BLACK_LIST": [],
                     "CONSTRAINT_LINE_LAYERS": self.getInputLayers(
                         "geojson",
@@ -812,6 +863,8 @@ class Tester(unittest.TestCase):
                     )[0],
                     "OUTPUT_POLYGONS": "memory:",
                     "FLAGS": "memory:",
+                    "INVALID_POLYGON_LOCATION": "memory:",
+                    "UNUSED_BOUNDARY_LINES": "memory:",
                 },
                 {
                     "__comment": "test 8 - same as test 3, but with geo bounds",
@@ -819,6 +872,7 @@ class Tester(unittest.TestCase):
                         "geojson", "land_cover_layers", ["center_points_test3"]
                     )[0],
                     "SELECTED": False,
+                    "GROUP_BY_SPATIAL_PARTITION": False,
                     "ATTRIBUTE_BLACK_LIST": [],
                     "CONSTRAINT_LINE_LAYERS": self.getInputLayers(
                         "geojson",
@@ -833,6 +887,8 @@ class Tester(unittest.TestCase):
                     )[0],
                     "OUTPUT_POLYGONS": "memory:",
                     "FLAGS": "memory:",
+                    "INVALID_POLYGON_LOCATION": "memory:",
+                    "UNUSED_BOUNDARY_LINES": "memory:",
                 },
                 {
                     "__comment": "test 9 - same as test 4, but with geo bounds",
@@ -840,6 +896,7 @@ class Tester(unittest.TestCase):
                         "geojson", "land_cover_layers", ["center_points_test4"]
                     )[0],
                     "SELECTED": False,
+                    "GROUP_BY_SPATIAL_PARTITION": False,
                     "ATTRIBUTE_BLACK_LIST": [],
                     "CONSTRAINT_LINE_LAYERS": self.getInputLayers(
                         "geojson",
@@ -854,6 +911,8 @@ class Tester(unittest.TestCase):
                     )[0],
                     "OUTPUT_POLYGONS": "memory:",
                     "FLAGS": "memory:",
+                    "INVALID_POLYGON_LOCATION": "memory:",
+                    "UNUSED_BOUNDARY_LINES": "memory:",
                 },
                 {
                     "__comment": "test 10 - same as test 5, but with geo bounds",
@@ -861,6 +920,7 @@ class Tester(unittest.TestCase):
                         "geojson", "land_cover_layers", ["center_points_test5"]
                     )[0],
                     "SELECTED": False,
+                    "GROUP_BY_SPATIAL_PARTITION": False,
                     "ATTRIBUTE_BLACK_LIST": [],
                     "CONSTRAINT_LINE_LAYERS": self.getInputLayers(
                         "geojson",
@@ -875,6 +935,8 @@ class Tester(unittest.TestCase):
                     )[0],
                     "OUTPUT_POLYGONS": "memory:",
                     "FLAGS": "memory:",
+                    "INVALID_POLYGON_LOCATION": "memory:",
+                    "UNUSED_BOUNDARY_LINES": "memory:",
                 },
                 {
                     "__comment": "test 11 - without polygons, just lines, with attributeblacklist",
@@ -882,6 +944,7 @@ class Tester(unittest.TestCase):
                         "geojson", "build_polygons_from_center_points", ["pontos"]
                     )[0],
                     "SELECTED": False,
+                    "GROUP_BY_SPATIAL_PARTITION": False,
                     "ATTRIBUTE_BLACK_LIST": [
                         "id",
                         "nome",
@@ -901,6 +964,8 @@ class Tester(unittest.TestCase):
                     "GEOGRAPHIC_BOUNDARY": None,
                     "OUTPUT_POLYGONS": "memory:",
                     "FLAGS": "memory:",
+                    "INVALID_POLYGON_LOCATION": "memory:",
+                    "UNUSED_BOUNDARY_LINES": "memory:",
                 },
                 {
                     "__comment": "test 12 - without polygons, just lines, with attributeblacklist and geoboundary. Should create 5 pol, not 6. The tip of the triangle is outside of the boundary ",
@@ -908,6 +973,7 @@ class Tester(unittest.TestCase):
                         "geojson", "build_polygons_from_center_points", ["pontos"]
                     )[0],
                     "SELECTED": False,
+                    "GROUP_BY_SPATIAL_PARTITION": False,
                     "ATTRIBUTE_BLACK_LIST": [
                         "id",
                         "nome",
@@ -929,6 +995,8 @@ class Tester(unittest.TestCase):
                     )[0],
                     "OUTPUT_POLYGONS": "memory:",
                     "FLAGS": "memory:",
+                    "INVALID_POLYGON_LOCATION": "memory:",
+                    "UNUSED_BOUNDARY_LINES": "memory:",
                 },
                 {
                     "__comment": "test 13 - without polygons, just lines, with a different attributeblacklist",
@@ -936,6 +1004,7 @@ class Tester(unittest.TestCase):
                         "geojson", "build_polygons_from_center_points", ["pontos"]
                     )[0],
                     "SELECTED": False,
+                    "GROUP_BY_SPATIAL_PARTITION": False,
                     "ATTRIBUTE_BLACK_LIST": [
                         "id",
                         "nome",
@@ -952,9 +1021,11 @@ class Tester(unittest.TestCase):
                     "GEOGRAPHIC_BOUNDARY": None,
                     "OUTPUT_POLYGONS": "memory:",
                     "FLAGS": "memory:",
+                    "INVALID_POLYGON_LOCATION": "memory:",
+                    "UNUSED_BOUNDARY_LINES": "memory:",
                 },
             ],
-            "dsgtools:enforcespatialrules": [
+            "dsgtools:enforcespatialrules": lambda: [
                 {
                     "__comment": "Tests 1 - tests all topological relation",
                     "RULES_SET": [
@@ -1140,7 +1211,7 @@ class Tester(unittest.TestCase):
                     "POLYGON_FLAGS": "memory:",
                 }
             ],
-            "dsgtools:enforceattributerulesalgorithm": [
+            "dsgtools:enforceattributerulesalgorithm": lambda: [
                 {
                     "__comment": "Test 1",
                     "RULES_SET": {
@@ -1174,7 +1245,7 @@ class Tester(unittest.TestCase):
                     "POLYGON_FLAGS": "memory:",
                 },
             ],
-            "dsgtools:identifypolygonsliver": [
+            "dsgtools:identifypolygonsliver": lambda: [
                 {
                     "__comment": "Checks if simple cases are identified.",
                     "INPUT_LAYERS": self.getInputLayers(
@@ -1197,9 +1268,11 @@ class Tester(unittest.TestCase):
                     "FLAGS": "memory:",
                 },
             ],
-            "dsgtools:ALG": [{"__comment": "'Normal' test: checks if it works."}],
         }
-        return parameters[algName] if algName in parameters else dict()
+        # cada algoritmo é uma função: só os parâmetros do algoritmo testado são
+        # montados (antes, cada teste lia os datasets e rodava o addControlKey
+        # para todos os algoritmos)
+        return parameters[algName]() if algName in parameters else dict()
 
     def runAlg(
         self, algName, parameters, feedback=None, context=None, addControlKey=False
@@ -1211,16 +1284,37 @@ class Tester(unittest.TestCase):
         :param feedback: (QgsProcessingFeedback) QGIS progress tracking object.
         :param context: (QgsProcessingContext) execution's environmental parameters.
         """
+        context = context or QgsProcessingContext()
         out = processing.run(
             algName,
             parameters,
             None,
             feedback or QgsProcessingFeedback(),
-            context or QgsProcessingContext(),
+            context,
         )
         outputstr = "FLAGS" if "FLAGS" in out else "OUTPUT" if "OUTPUT" in out else ""
         if outputstr:
             out = out[outputstr]
+        elif out == {} and isinstance(parameters.get("INPUT"), QgsMapLayer):
+            # sem saída: o algoritmo alterou a camada de entrada, que já recebeu a
+            # chave de controle em getInputLayers
+            return parameters["INPUT"]
+        if isinstance(out, str):
+            # algoritmo que altera a camada de entrada devolve o id dela, que não
+            # está no projeto nem no contexto; os demais, o id da saída, que só o
+            # contexto que rodou o algoritmo resolve
+            entrada = next(
+                (
+                    v
+                    for v in parameters.values()
+                    if isinstance(v, QgsMapLayer) and v.id() == out
+                ),
+                None,
+            )
+            if entrada is not None:
+                # a entrada já recebeu a chave de controle em getInputLayers
+                return entrada
+            out = QgsProcessingUtils.mapLayerFromString(out, context) or out
         return out if not addControlKey else self.addControlKey(out)
 
     def runAlgWithMultipleOutputs(
@@ -1408,7 +1502,7 @@ class Tester(unittest.TestCase):
         """
         QgsProject.instance().clear()
 
-    def testAlg(
+    def runAlgorithmCheck(
         self,
         algName,
         feedback=None,
@@ -1634,12 +1728,12 @@ class Tester(unittest.TestCase):
         # for alg in self.readAvailableAlgs(self.DEFAULT_ALG_PATH):
         for alg in algs:
             try:
-                results[alg] = self.testAlg(alg)
+                results[alg] = self.runAlgorithmCheck(alg)
             except KeyError:
                 results[alg] = "No tests registered."
         for alg in multipleOutputAlgs:
             try:
-                results[alg] = self.testAlg(
+                results[alg] = self.runAlgorithmCheck(
                     alg, multipleOutputs=True, attributeBlackList=["path"]
                 )
             except KeyError:
@@ -1647,11 +1741,13 @@ class Tester(unittest.TestCase):
         return results
 
     def test_identifyoutofboundsangles(self):
-        self.assertEqual(self.testAlg("dsgtools:identifyoutofboundsangles"), "")
+        self.assertEqual(
+            self.runAlgorithmCheck("dsgtools:identifyoutofboundsangles"), ""
+        )
 
     def test_identifyanglesininvalidrangealgorithm(self):
         self.assertEqual(
-            self.testAlg(
+            self.runAlgorithmCheck(
                 "dsgtools:identifyanglesininvalidrangealgorithm",
                 multipleOutputs=True,
                 addControlKey=True,
@@ -1663,18 +1759,20 @@ class Tester(unittest.TestCase):
     #     with warnings.catch_warnings():
     #         warnings.simplefilter("ignore")
     #         self.assertEqual(
-    #             self.testAlg("dsgtools:identifyoutofboundsanglesincoverage"), ""
+    #             self.runAlgorithmCheck("dsgtools:identifyoutofboundsanglesincoverage"), ""
     #         )
 
     # def test_identifygaps(self):
     #     with warnings.catch_warnings():
     #         warnings.simplefilter("ignore")
     #         self.assertEqual(
-    #             self.testAlg("dsgtools:identifygaps"), ""
+    #             self.runAlgorithmCheck("dsgtools:identifygaps"), ""
     #         )
 
     def test_identifyandfixinvalidgeometries(self):
-        self.assertEqual(self.testAlg("dsgtools:identifyandfixinvalidgeometries"), "")
+        self.assertEqual(
+            self.runAlgorithmCheck("dsgtools:identifyandfixinvalidgeometries"), ""
+        )
 
     def _memoryLayerForFixTest(self, uri, name, rows):
         from qgis.core import QgsFeature, QgsGeometry
@@ -1714,9 +1812,7 @@ class Tester(unittest.TestCase):
         and each part below the minimum area, and leave valid geometries
         untouched, whether or not the layer is in edit mode.
         """
-        square = (
-            "Polygon((-44.98 -23, -44.97 -23, -44.97 -22.99, -44.98 -22.99, -44.98 -23))"
-        )
+        square = "Polygon((-44.98 -23, -44.97 -23, -44.97 -22.99, -44.98 -22.99, -44.98 -23))"
         bowtie = "Polygon((-45 -23, -44.99 -22.99, -44.99 -23, -45 -22.99, -45 -23))"
         bowtieAndSquare = (
             "MultiPolygon(((-45 -23, -44.99 -22.99, -44.99 -23, -45 -22.99, -45 -23)),"
@@ -1739,6 +1835,7 @@ class Tester(unittest.TestCase):
             ]
             self.assertEqual(len(reasons), flags.featureCount(), msg)
             return reasons
+
         layers = []
         try:
             for editing in (False, True):
@@ -1849,29 +1946,35 @@ class Tester(unittest.TestCase):
                 QgsProject.instance().removeMapLayer(lyr.id())
 
     def test_identifyduplicatedfeatures(self):
-        self.assertEqual(self.testAlg("dsgtools:identifyduplicatedfeatures"), "")
+        self.assertEqual(
+            self.runAlgorithmCheck("dsgtools:identifyduplicatedfeatures"), ""
+        )
 
     def test_identifyduplicatedgeometries(self):
-        self.assertEqual(self.testAlg("dsgtools:identifyduplicatedgeometries"), "")
+        self.assertEqual(
+            self.runAlgorithmCheck("dsgtools:identifyduplicatedgeometries"), ""
+        )
 
     def test_identifyduplicatedlinesoncoverage(self):
-        self.assertEqual(self.testAlg("dsgtools:identifyduplicatedlinesoncoverage"), "")
+        self.assertEqual(
+            self.runAlgorithmCheck("dsgtools:identifyduplicatedlinesoncoverage"), ""
+        )
 
     def test_identifyduplicatedpointsoncoverage(self):
         self.assertEqual(
-            self.testAlg("dsgtools:identifyduplicatedpointsoncoverage"), ""
+            self.runAlgorithmCheck("dsgtools:identifyduplicatedpointsoncoverage"), ""
         )
 
     def test_identifysmalllines(self):
-        self.assertEqual(self.testAlg("dsgtools:identifysmalllines"), "")
+        self.assertEqual(self.runAlgorithmCheck("dsgtools:identifysmalllines"), "")
 
     def test_identifyduplicatedpolygonsoncoverage(self):
         self.assertEqual(
-            self.testAlg("dsgtools:identifyduplicatedpolygonsoncoverage"), ""
+            self.runAlgorithmCheck("dsgtools:identifyduplicatedpolygonsoncoverage"), ""
         )
 
     def test_identifysmallpolygons(self):
-        self.assertEqual(self.testAlg("dsgtools:identifysmallpolygons"), "")
+        self.assertEqual(self.runAlgorithmCheck("dsgtools:identifysmallpolygons"), "")
 
     def comparePointLayersAsSets(self, output, expected, distTol=1e-5):
         """
@@ -1900,7 +2003,9 @@ class Tester(unittest.TestCase):
                 unmatched.pop(idx)
         if not missing and not unmatched:
             return ""
-        fmt = lambda pts: ", ".join("({0:.4f} {1:.4f})".format(p.x(), p.y()) for p in pts)
+        fmt = lambda pts: ", ".join(
+            "({0:.4f} {1:.4f})".format(p.x(), p.y()) for p in pts
+        )
         return "Missing points: [{0}]. Exceeding points: [{1}].".format(
             fmt(missing), fmt(unmatched)
         )
@@ -1910,7 +2015,7 @@ class Tester(unittest.TestCase):
         # set de WKB), e a do esperado, gravado pelo algoritmo anterior à
         # refatoração 4a563fa3, é outra: mesmo com as 53 pontas certas, só 1 casa
         # por id.
-        # A comparação por id do testAlg reprova a saída certa, e a aproximada não
+        # A comparação por id do runAlgorithmCheck reprova a saída certa, e a aproximada não
         # serve a ponto (área zero). Compara-se o conjunto de pontos. O campo reason
         # fica de fora porque o esperado traz o nome antigo da camada
         # (hid_trecho_drenagem_l).
@@ -1944,9 +2049,7 @@ class Tester(unittest.TestCase):
         mx = 1 / (111320.0 * math.cos(math.radians(abs(lat))))  # na longitude
 
         def layer(name, geomType, wktList):
-            lyr = QgsVectorLayer(
-                "{0}?crs=EPSG:4674".format(geomType), name, "memory"
-            )
+            lyr = QgsVectorLayer("{0}?crs=EPSG:4674".format(geomType), name, "memory")
             feats = []
             for wkt in wktList:
                 feat = QgsFeature(lyr.fields())
@@ -2013,9 +2116,7 @@ class Tester(unittest.TestCase):
             layer("infra_barragem_l", "LineString", dams),
             layer("delimitador_massa_dagua_l", "LineString", waterBodyLines),
         ]
-        polygonFilters = [
-            layer("cobter_massa_dagua_a", "Polygon", waterBodyPolygons)
-        ]
+        polygonFilters = [layer("cobter_massa_dagua_a", "Polygon", waterBodyPolygons)]
 
         def flagged(inputIsBoundaryLayer):
             context = QgsProcessingContext()
@@ -2039,8 +2140,7 @@ class Tester(unittest.TestCase):
             points = [f.geometry().asPoint() for f in output.getFeatures()]
             return {
                 name: any(
-                    abs(p.x() - cx) < 1e-9 and abs(p.y() - cy) < 1e-9
-                    for p in points
+                    abs(p.x() - cx) < 1e-9 and abs(p.y() - cy) < 1e-9 for p in points
                 )
                 for name, ((cx, cy), _) in cases.items()
             }
@@ -2082,7 +2182,9 @@ class Tester(unittest.TestCase):
                 feat.setGeometry(
                     QgsGeometry.fromWkt(
                         "LineString ({0})".format(
-                            ", ".join("{0:.10f} {1:.10f}".format(px, py) for px, py in pts)
+                            ", ".join(
+                                "{0:.10f} {1:.10f}".format(px, py) for px, py in pts
+                            )
                         )
                     )
                 )
@@ -2146,8 +2248,7 @@ class Tester(unittest.TestCase):
             points = [f.geometry().asPoint() for f in output.getFeatures()]
             return {
                 name: any(
-                    abs(p.x() - cx) < 1e-9 and abs(p.y() - cy) < 1e-9
-                    for p in points
+                    abs(p.x() - cx) < 1e-9 and abs(p.y() - cy) < 1e-9 for p in points
                 )
                 for name, (cx, cy) in cases.items()
             }
@@ -2201,12 +2302,15 @@ class Tester(unittest.TestCase):
 
     def test_identifyunsharedvertexonintersectionsalgorithm(self):
         self.assertEqual(
-            self.testAlg("dsgtools:identifyunsharedvertexonintersectionsalgorithm"), ""
+            self.runAlgorithmCheck(
+                "dsgtools:identifyunsharedvertexonintersectionsalgorithm"
+            ),
+            "",
         )
 
     # def test_identifyvertexnearedges(self):
     #     self.assertEqual(
-    #         self.testAlg(
+    #         self.runAlgorithmCheck(
     #             "dsgtools:identifyvertexnearedges",
     #             addControlKey=True,
     #             multipleOutputs=True
@@ -2215,34 +2319,39 @@ class Tester(unittest.TestCase):
 
     # def test_overlayelementswithareas(self):
     #     self.assertEqual(
-    #         self.testAlg("dsgtools:overlayelementswithareas"), ""
+    #         self.runAlgorithmCheck("dsgtools:overlayelementswithareas"), ""
     #     )
 
     def test_deaggregategeometries(self):
         self.assertEqual(
-            self.testAlg("dsgtools:deaggregategeometries", addControlKey=True), ""
+            self.runAlgorithmCheck(
+                "dsgtools:deaggregategeometries", addControlKey=True
+            ),
+            "",
         )
 
     def test_dissolvepolygonswithsameattributes(self):
         self.assertEqual(
-            self.testAlg(
+            self.runAlgorithmCheck(
                 "dsgtools:dissolvepolygonswithsameattributes", addControlKey=True
             ),
             "",
         )
 
     def test_removeemptyandupdate(self):
-        self.assertEqual(self.testAlg("dsgtools:removeemptyandupdate"), "")
+        self.assertEqual(self.runAlgorithmCheck("dsgtools:removeemptyandupdate"), "")
 
     def test_snaplayeronlayer(self):
-        self.assertEqual(self.testAlg("dsgtools:snaplayeronlayer"), "")
+        self.assertEqual(self.runAlgorithmCheck("dsgtools:snaplayeronlayer"), "")
 
     def test_adjustnetworkconnectivity(self):
-        self.assertEqual(self.testAlg("dsgtools:adjustnetworkconnectivity"), "")
+        self.assertEqual(
+            self.runAlgorithmCheck("dsgtools:adjustnetworkconnectivity"), ""
+        )
 
     def test_unbuildpolygonsalgorithm(self):
         self.assertEqual(
-            self.testAlg(
+            self.runAlgorithmCheck(
                 "dsgtools:unbuildpolygonsalgorithm",
                 multipleOutputs=True,
                 attributeBlackList=["path"],
@@ -2253,7 +2362,7 @@ class Tester(unittest.TestCase):
 
     def test_buildpolygonsfromcenterpointsandboundariesalgorithm(self):
         self.assertEqual(
-            self.testAlg(
+            self.runAlgorithmCheck(
                 "dsgtools:buildpolygonsfromcenterpointsandboundariesalgorithm",
                 multipleOutputs=True,
                 addControlKey=True,
@@ -2262,8 +2371,9 @@ class Tester(unittest.TestCase):
         )
 
     def test_topologicaldouglaspeuckerlinesimplification(self):
+        self.skipUnlessGrass()
         self.assertEqual(
-            self.testAlg(
+            self.runAlgorithmCheck(
                 "dsgtools:topologicaldouglaspeuckerlinesimplification",
                 multipleOutputs=True,
                 addControlKey=True,
@@ -2272,8 +2382,9 @@ class Tester(unittest.TestCase):
         )
 
     def test_topologicaldouglaspeuckerareasimplification(self):
+        self.skipUnlessGrass()
         self.assertEqual(
-            self.testAlg(
+            self.runAlgorithmCheck(
                 "dsgtools:topologicaldouglaspeuckerareasimplification",
                 multipleOutputs=True,
                 addControlKey=True,
@@ -2290,7 +2401,7 @@ class Tester(unittest.TestCase):
             "dsgtools:enforceattributerulesalgorithm"
         )
         # this algorithm, specifically has to set layers Context-reading ready
-        layers = self.testingDataset("geojson", "enforce_attribute_rules")
+        layers = self.loadTestingDataset("geojson", "enforce_attribute_rules")
 
         layers = {l.split("-")[-1]: vl for l, vl in layers.items()}
 
@@ -2307,7 +2418,7 @@ class Tester(unittest.TestCase):
                     if parameters["SELECTED"]:
                         vl.selectByIds(idsToSelect)
 
-        msg = self.testAlg(
+        msg = self.runAlgorithmCheck(
             "dsgtools:enforceattributerulesalgorithm",
             multipleOutputs=True,
             addControlKey=True,
@@ -2320,7 +2431,10 @@ class Tester(unittest.TestCase):
     def test_identifypolygonsliver(self):
         """Tests for Polygon Sliver Algorithm"""
         self.assertEqual(
-            self.testAlg("dsgtools:identifypolygonsliver", addControlKey=True), ""
+            self.runAlgorithmCheck(
+                "dsgtools:identifypolygonsliver", addControlKey=True
+            ),
+            "",
         )
 
     def test_enforcespatialrules(self):
@@ -2331,12 +2445,12 @@ class Tester(unittest.TestCase):
         proj.clear()
         crs = proj.crs()
         proj.setCrs(QgsCoordinateReferenceSystem(4326))
-        layers = self.testingDataset("geojson", "spatial_rules_alg")
+        layers = self.loadTestingDataset("geojson", "spatial_rules_alg")
         for l, vl in layers.items():
             # vl = layers[l]
             # vl.setName(l)
             proj.addMapLayer(layers[l])
-        msg = self.testAlg(
+        msg = self.runAlgorithmCheck(
             "dsgtools:enforcespatialrules", multipleOutputs=True, addControlKey=True
         )
         # since layers were manually removed, cache is going to refer to
@@ -2349,7 +2463,10 @@ class Tester(unittest.TestCase):
 
     def test_identifypolygonsliver(self):
         self.assertEqual(
-            self.testAlg("dsgtools:identifypolygonsliver", addControlKey=True), ""
+            self.runAlgorithmCheck(
+                "dsgtools:identifypolygonsliver", addControlKey=True
+            ),
+            "",
         )
 
 

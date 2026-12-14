@@ -38,6 +38,8 @@ from qgis.core import (
     QgsLayoutObject,
     QgsMarkerSymbol,
     QgsNetworkAccessManager,
+    QgsNetworkReplyContent,
+    QgsNetworkRequestParameters,
     QgsNetworkContentFetcher,
     QgsNetworkContentFetcherTask,
     QgsPrintLayout,
@@ -72,7 +74,12 @@ PORTA_MOLDE, PORTA_MOLDE_REDIR, TOKEN_MOLDE = 1, 2, "TOKENMOLDE"
 
 def _png():
     def bloco(tipo, dados):
-        return struct.pack(">I", len(dados)) + tipo + dados + struct.pack(">I", zlib.crc32(tipo + dados) & 0xFFFFFFFF)
+        return (
+            struct.pack(">I", len(dados))
+            + tipo
+            + dados
+            + struct.pack(">I", zlib.crc32(tipo + dados) & 0xFFFFFFFF)
+        )
 
     linhas = b"".join(b"\0" + b"\xff\0\0\xff" * 256 for _ in range(256))
     return (
@@ -100,7 +107,7 @@ def _capacidadesWms(porta):
         "</Get></HTTP></DCPType></GetMap></Request><Layer><Title>r</Title><CRS>EPSG:4326</CRS>"
         "<EX_GeographicBoundingBox><westBoundLongitude>-180</westBoundLongitude><eastBoundLongitude>180"
         "</eastBoundLongitude><southBoundLatitude>-90</southBoundLatitude><northBoundLatitude>90"
-        "</northBoundLatitude></EX_GeographicBoundingBox><Layer queryable=\"0\"><Name>a</Name><Title>a</Title>"
+        '</northBoundLatitude></EX_GeographicBoundingBox><Layer queryable="0"><Name>a</Name><Title>a</Title>'
         '<CRS>EPSG:4326</CRS><BoundingBox CRS="EPSG:4326" minx="-90" miny="-180" maxx="90" maxy="180"/>'
         "</Layer></Layer></Capability></WMS_Capabilities>"
     ).encode()
@@ -120,7 +127,10 @@ class Receptor:
                     receptor.caminhos.append(self.path)
                 if redirecionaPara is not None:
                     self.send_response(302)
-                    self.send_header("Location", f"http://127.0.0.1:{redirecionaPara.porta}{self.path}")
+                    self.send_header(
+                        "Location",
+                        f"http://127.0.0.1:{redirecionaPara.porta}{self.path}",
+                    )
                     self.send_header("Content-Length", "0")
                     self.end_headers()
                     return
@@ -174,6 +184,54 @@ def espera(segundos):
         time.sleep(0.05)
 
 
+class _Rede:
+    """
+    Conta as requisições criadas e terminadas. A instância da thread principal
+    do QgsNetworkAccessManager emite os sinais das requisições de todas as
+    threads, inclusive as do desenho do mapa.
+    """
+
+    pendentes = 0
+    ultimaAtividade = 0.0
+    conectado = False
+
+    @classmethod
+    def conectar(cls):
+        if cls.conectado:
+            return
+        nam = QgsNetworkAccessManager.instance()
+        nam.requestAboutToBeCreated[QgsNetworkRequestParameters].connect(cls._criada)
+        nam.finished[QgsNetworkReplyContent].connect(cls._terminada)
+        cls.conectado = True
+
+    @classmethod
+    def _criada(cls, *args):
+        cls.pendentes += 1
+        cls.ultimaAtividade = time.time()
+
+    @classmethod
+    def _terminada(cls, *args):
+        cls.pendentes = max(0, cls.pendentes - 1)
+        cls.ultimaAtividade = time.time()
+
+
+def esperaRede(maximo, quieto=0.3):
+    """
+    Espera a rede aquietar: nenhuma requisição pendente e nenhuma atividade há
+    `quieto` segundos, até no máximo `maximo` segundos. Substitui as esperas
+    fixas, que eram o tempo quase todo do módulo; o teste de controle (sem
+    guarda, o projeto busca na rede) garante que a espera alcança os downloads.
+    """
+    _Rede.conectar()
+    inicio = time.time()
+    _Rede.ultimaAtividade = max(_Rede.ultimaAtividade, inicio)
+    while time.time() - inicio < maximo:
+        QCoreApplication.processEvents()
+        if _Rede.pendentes == 0 and time.time() - _Rede.ultimaAtividade >= quieto:
+            return
+        time.sleep(0.02)
+
+
 def desenhar(camadas, repeticoes=2):
     ms = QgsMapSettings()
     ms.setLayers(camadas)
@@ -184,7 +242,7 @@ def desenhar(camadas, repeticoes=2):
         job = QgsMapRendererSequentialJob(ms)
         job.start()
         job.waitForFinished()
-        espera(1.5)
+        esperaRede(1.5)
 
 
 def camadaGpkg(pasta, nome):
@@ -210,7 +268,9 @@ def montarMolde(pasta):
     texto por porta real e token novo (URL nova, sem cache de SVG nem de .ui).
     Enquanto monta, toda requisição é desviada para que nada saia.
     """
-    desvio = QgsNetworkAccessManager.setRequestPreprocessor(lambda r: (r.setUrl(QUrl("bloqueado:")), "")[1])
+    desvio = QgsNetworkAccessManager.setRequestPreprocessor(
+        lambda r: (r.setUrl(QUrl("bloqueado:")), "")[1]
+    )
     try:
         projeto = QgsProject.instance()
         projeto.clear()
@@ -226,7 +286,9 @@ def montarMolde(pasta):
             if url is None:
                 simbolo.setDataDefinedProperty(
                     QgsSymbolLayer.Property.Name,
-                    QgsProperty.fromExpression(f"'{base}/leak?v=' || env('DSGTEST_SEGREDO')"),
+                    QgsProperty.fromExpression(
+                        f"'{base}/leak?v=' || env('DSGTEST_SEGREDO')"
+                    ),
                 )
             marcador = QgsMarkerSymbol()
             marcador.changeSymbolLayer(0, simbolo)
@@ -256,7 +318,9 @@ def montarMolde(pasta):
         figuraExp = QgsLayoutItemPicture(prancha)
         figuraExp.dataDefinedProperties().setProperty(
             QgsLayoutObject.DataDefinedProperty.PictureSource,
-            QgsProperty.fromExpression(f"'{base}/figura_expressao?v=' || env('DSGTEST_SEGREDO')"),
+            QgsProperty.fromExpression(
+                f"'{base}/figura_expressao?v=' || env('DSGTEST_SEGREDO')"
+            ),
         )
         prancha.addLayoutItem(figuraExp)
         # Quadro HTML por URL (também QgsNetworkContentFetcher).
@@ -349,7 +413,9 @@ class TestNetworkGuard(unittest.TestCase):
         """Copia o molde com porta real e token novo, abre e desenha; devolve o token."""
         token = "t" + uuid.uuid4().hex[:10]
         texto = (
-            self.molde.replace(f"127.0.0.1:{PORTA_MOLDE_REDIR}/", f"127.0.0.1:{self.redir.porta}/")
+            self.molde.replace(
+                f"127.0.0.1:{PORTA_MOLDE_REDIR}/", f"127.0.0.1:{self.redir.porta}/"
+            )
             .replace(f"127.0.0.1:{PORTA_MOLDE}/", f"127.0.0.1:{self.alvo.porta}/")
             .replace(TOKEN_MOLDE, token)
         )
@@ -362,12 +428,16 @@ class TestNetworkGuard(unittest.TestCase):
         self.assertEqual(len(camadas), 5, [c.name() for c in camadas])
         self.assertTrue(all(c.isValid() for c in camadas))
         desenhar(camadas)
-        espera(2)
+        esperaRede(2)
         return token
 
     def resumo(self, token):
         return json.dumps(
-            {"alvo": self.alvo.com(token), "redirecionador": self.redir.com(token), "log": self.log[-6:]},
+            {
+                "alvo": self.alvo.com(token),
+                "redirecionador": self.redir.com(token),
+                "log": self.log[-6:],
+            },
             ensure_ascii=False,
         )
 
@@ -376,13 +446,26 @@ class TestNetworkGuard(unittest.TestCase):
         # Prova que o instrumento enxerga o vazamento: sem guarda, tudo chega.
         token = self.abrirProjeto()
         alvo = self.alvo.com(token)
-        self.assertTrue([c for c in alvo if c.endswith("/svg_remoto.svg")], self.resumo(token))
+        self.assertTrue(
+            [c for c in alvo if c.endswith("/svg_remoto.svg")], self.resumo(token)
+        )
         self.assertTrue([c for c in alvo if SEGREDO in c], self.resumo(token))
-        self.assertTrue([c for c in alvo if c.endswith("/form_remoto.ui")], self.resumo(token))
-        self.assertTrue([c for c in alvo if "/formulario?id=7" in c], self.resumo(token))
-        self.assertTrue([c for c in alvo if c.endswith("/figura_prancha.png")], self.resumo(token))
-        self.assertTrue([c for c in alvo if "/figura_expressao" in c and SEGREDO in c], self.resumo(token))
-        self.assertTrue([c for c in alvo if c.endswith("/quadro_prancha.html")], self.resumo(token))
+        self.assertTrue(
+            [c for c in alvo if c.endswith("/form_remoto.ui")], self.resumo(token)
+        )
+        self.assertTrue(
+            [c for c in alvo if "/formulario?id=7" in c], self.resumo(token)
+        )
+        self.assertTrue(
+            [c for c in alvo if c.endswith("/figura_prancha.png")], self.resumo(token)
+        )
+        self.assertTrue(
+            [c for c in alvo if "/figura_expressao" in c and SEGREDO in c],
+            self.resumo(token),
+        )
+        self.assertTrue(
+            [c for c in alvo if c.endswith("/quadro_prancha.html")], self.resumo(token)
+        )
         self.assertTrue(self.redir.com(token), self.resumo(token))
 
     def test_sem_destino_permitido_nenhum_recurso_sai(self):
@@ -404,7 +487,10 @@ class TestNetworkGuard(unittest.TestCase):
             "/figura_expressao",
             "/quadro_prancha.html",
         ):
-            self.assertTrue([m for m in bloqueios if trecho in m], f"{trecho} sem registro: {self.resumo(token)}")
+            self.assertTrue(
+                [m for m in bloqueios if trecho in m],
+                f"{trecho} sem registro: {self.resumo(token)}",
+            )
         # O log não guarda a query, onde a expressão pôs o valor de env().
         self.assertFalse([m for m in self.log if SEGREDO in m])
 
@@ -412,42 +498,77 @@ class TestNetworkGuard(unittest.TestCase):
         self.configurar("block", [])
         self.instalarGuarda()
         token = self.abrirProjeto()
-        vazou = [c for c in self.alvo.caminhos + self.redir.caminhos if token in c and SEGREDO in c]
+        vazou = [
+            c
+            for c in self.alvo.caminhos + self.redir.caminhos
+            if token in c and SEGREDO in c
+        ]
         self.assertEqual(vazou, [], self.resumo(token))
-        self.assertTrue([m for m in self.log if token in m and "/leak" in m and "bloqueada" in m], self.resumo(token))
+        self.assertTrue(
+            [m for m in self.log if token in m and "/leak" in m and "bloqueada" in m],
+            self.resumo(token),
+        )
 
     def test_redirecionamento_barrado_no_destino_final(self):
         # O redirecionador é permitido; o 302 aponta para o alvo, que não é.
         self.configurar("block", [f"127.0.0.1:{self.redir.porta}"])
         self.instalarGuarda()
         token = self.abrirProjeto()
-        self.assertTrue([c for c in self.redir.com(token) if "svg_redirecionado.svg" in c], self.resumo(token))
+        self.assertTrue(
+            [c for c in self.redir.com(token) if "svg_redirecionado.svg" in c],
+            self.resumo(token),
+        )
         self.assertEqual(self.alvo.com(token), [], self.resumo(token))
         self.assertTrue(
-            [m for m in self.log if token in m and "svg_redirecionado.svg" in m and f":{self.alvo.porta}" in m],
+            [
+                m
+                for m in self.log
+                if token in m
+                and "svg_redirecionado.svg" in m
+                and f":{self.alvo.porta}" in m
+            ],
             self.resumo(token),
         )
 
     def test_destino_permitido_recebe(self):
-        self.configurar("block", [f"127.0.0.1:{self.alvo.porta}", f"127.0.0.1:{self.redir.porta}"])
+        self.configurar(
+            "block", [f"127.0.0.1:{self.alvo.porta}", f"127.0.0.1:{self.redir.porta}"]
+        )
         self.instalarGuarda()
         token = self.abrirProjeto()
         alvo = self.alvo.com(token)
-        self.assertTrue([c for c in alvo if c.endswith("/svg_remoto.svg")], self.resumo(token))
-        self.assertTrue([c for c in alvo if c.endswith("/svg_redirecionado.svg")], self.resumo(token))
+        self.assertTrue(
+            [c for c in alvo if c.endswith("/svg_remoto.svg")], self.resumo(token)
+        )
+        self.assertTrue(
+            [c for c in alvo if c.endswith("/svg_redirecionado.svg")],
+            self.resumo(token),
+        )
         self.assertTrue([c for c in alvo if SEGREDO in c], self.resumo(token))
-        self.assertTrue([c for c in alvo if c.endswith("/form_remoto.ui")], self.resumo(token))
-        self.assertTrue([c for c in alvo if "/formulario?id=7" in c], self.resumo(token))
-        self.assertTrue([c for c in alvo if c.endswith("/figura_prancha.png")], self.resumo(token))
-        self.assertTrue([c for c in alvo if "/figura_expressao" in c], self.resumo(token))
-        self.assertTrue([c for c in alvo if c.endswith("/quadro_prancha.html")], self.resumo(token))
+        self.assertTrue(
+            [c for c in alvo if c.endswith("/form_remoto.ui")], self.resumo(token)
+        )
+        self.assertTrue(
+            [c for c in alvo if "/formulario?id=7" in c], self.resumo(token)
+        )
+        self.assertTrue(
+            [c for c in alvo if c.endswith("/figura_prancha.png")], self.resumo(token)
+        )
+        self.assertTrue(
+            [c for c in alvo if "/figura_expressao" in c], self.resumo(token)
+        )
+        self.assertTrue(
+            [c for c in alvo if c.endswith("/quadro_prancha.html")], self.resumo(token)
+        )
 
     def test_modo_warn_avisa_sem_barrar(self):
         self.configurar("warn", [])
         self.instalarGuarda()
         token = self.abrirProjeto()
         self.assertTrue(self.alvo.com(token), self.resumo(token))
-        self.assertTrue([m for m in self.log if token in m and "modo warn" in m], self.resumo(token))
+        self.assertTrue(
+            [m for m in self.log if token in m and "modo warn" in m], self.resumo(token)
+        )
 
     def test_provedor_de_dados_nao_e_barrado(self):
         # Modo block e nenhum destino permitido: o tráfego de provedor passa.
@@ -456,21 +577,32 @@ class TestNetworkGuard(unittest.TestCase):
         token = "p" + uuid.uuid4().hex[:10]
         base = f"http://127.0.0.1:{self.alvo.porta}"
         xyz = QgsRasterLayer(
-            f"type=xyz&url={base}/{token}/tiles/%7Bz%7D/%7Bx%7D/%7By%7D.png&zmax=19&zmin=0", "xyz", "wms"
+            f"type=xyz&url={base}/{token}/tiles/%7Bz%7D/%7Bx%7D/%7By%7D.png&zmax=19&zmin=0",
+            "xyz",
+            "wms",
         )
         self.assertTrue(xyz.isValid())
         desenhar([xyz])
         self.assertTrue(self.alvo.com(f"/{token}/tiles/"), self.resumo(token))
-        wms = QgsRasterLayer(f"crs=EPSG:4326&format=image/png&layers=a&styles=&url={base}/{token}/wms", "wms", "wms")
+        wms = QgsRasterLayer(
+            f"crs=EPSG:4326&format=image/png&layers=a&styles=&url={base}/{token}/wms",
+            "wms",
+            "wms",
+        )
         self.assertTrue(wms.isValid(), self.resumo(token))
         self.assertTrue(
-            [c for c in self.alvo.com(f"/{token}/wms") if "GetCapabilities" in c], self.resumo(token)
+            [c for c in self.alvo.com(f"/{token}/wms") if "GetCapabilities" in c],
+            self.resumo(token),
         )
         # Caminho do BDGEx (QgsBlockingNetworkRequest) e de plugin (get direto).
         bloqueante = QgsBlockingNetworkRequest()
         erro = bloqueante.get(QNetworkRequest(QUrl(f"{base}/{token}/bdgex_simulado")))
-        self.assertEqual(erro, QgsBlockingNetworkRequest.ErrorCode.NoError, bloqueante.errorMessage())
-        resposta = QgsNetworkAccessManager.instance().get(QNetworkRequest(QUrl(f"{base}/{token}/sap_simulado")))
+        self.assertEqual(
+            erro, QgsBlockingNetworkRequest.ErrorCode.NoError, bloqueante.errorMessage()
+        )
+        resposta = QgsNetworkAccessManager.instance().get(
+            QNetworkRequest(QUrl(f"{base}/{token}/sap_simulado"))
+        )
         espera(1.5)
         self.assertTrue(self.alvo.com(f"/{token}/sap_simulado"), self.resumo(token))
         resposta.deleteLater()
@@ -489,7 +621,9 @@ class TestNetworkGuard(unittest.TestCase):
         buscador.finished.connect(lambda: feito.append(1))
         buscador.fetchContent(QUrl(f"{base}/noticia.png"))
         tarefa = QgsNetworkContentFetcherTask(
-            QUrl(f"http://127.0.0.1:{self.redir.porta}/{token}/plugin_redirecionado.json")
+            QUrl(
+                f"http://127.0.0.1:{self.redir.porta}/{token}/plugin_redirecionado.json"
+            )
         )
         QgsApplication.taskManager().addTask(tarefa)
         bloqueante = QgsBlockingNetworkRequest()
@@ -521,9 +655,15 @@ class TestNetworkGuard(unittest.TestCase):
             antes = guarda.bloqueios
             alheio = "a" + uuid.uuid4().hex[:10]
             for caminho in self.traficoAlheio(alheio):
-                self.assertIn(caminho, self.alvo.caminhos, f"{rotulo}: {self.resumo(alheio)}")
-            self.assertEqual(guarda.bloqueios, antes, f"{rotulo}: {self.resumo(alheio)}")
-            self.assertFalse([m for m in self.log if alheio in m], f"{rotulo}: {self.resumo(alheio)}")
+                self.assertIn(
+                    caminho, self.alvo.caminhos, f"{rotulo}: {self.resumo(alheio)}"
+                )
+            self.assertEqual(
+                guarda.bloqueios, antes, f"{rotulo}: {self.resumo(alheio)}"
+            )
+            self.assertFalse(
+                [m for m in self.log if alheio in m], f"{rotulo}: {self.resumo(alheio)}"
+            )
 
     def test_figura_de_prancha_barrada_depois_da_leitura(self):
         # Reavaliar a figura com o projeto já aberto (abrir o compositor, atlas)
