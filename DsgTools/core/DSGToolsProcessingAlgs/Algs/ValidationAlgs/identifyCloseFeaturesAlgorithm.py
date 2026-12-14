@@ -55,9 +55,7 @@ class IdentifyCloseFeaturesAlgorithm(ValidationAlgorithm):
             description=self.tr("Minimum distance between layers"),
         )
         minimumDistanceParameter.setMetadata(
-            {
-                "widget_wrapper": "DsgTools.gui.ProcessingUI.distanceBetweenLayersWrapper.DistanceBetweenLayersWrapper"
-            }
+            {"widget_wrapper": {"widget_type": "dsgtools_distance_between_layers"}}
         )
         self.addParameter(minimumDistanceParameter)
         self.addParameter(
@@ -311,9 +309,7 @@ class ParameterDistanceBetweenLayersType(QgsProcessingParameterType):
         return ParameterDistanceBetweenLayers(name)
 
     def metadata(self):
-        return {
-            "widget_wrapper": "DsgTools.gui.ProcessingUI.distanceBetweenLayersWrapper.DistanceBetweenLayersWrapper"
-        }
+        return {"widget_wrapper": {"widget_type": "dsgtools_distance_between_layers"}}
 
     def name(self):
         return QCoreApplication.translate("Processing", "Distance Between Layers")
@@ -326,6 +322,14 @@ class ParameterDistanceBetweenLayersType(QgsProcessingParameterType):
             "Processing",
             "Check minimum acceptable distance between features of chosen layers.",
         )
+
+    def acceptedParameterTypes(self):
+        # nenhum parâmetro de modelo alimenta este tipo; sem o método, o
+        # modelador acusa NotImplementedError ao montar a lista de fontes
+        return []
+
+    def acceptedOutputTypes(self):
+        return []
 
 
 class ParameterDistanceBetweenLayers(QgsProcessingParameterDefinition):

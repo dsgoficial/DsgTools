@@ -101,9 +101,7 @@ class ExportPostGISDataToShapefile(AbstractDatabaseAlgorithm):
             self.CONVERSION_MAPS_STRUCTURE, description=self.tr("Conversion maps")
         )
         hierarchy.setMetadata(
-            {
-                "widget_wrapper": "DsgTools.gui.ProcessingUI.dbConversionWrapper.DbConversionWrapper"
-            }
+            {"widget_wrapper": {"widget_type": "dsgtools_db_conversion"}}
         )
         self.addParameter(hierarchy)
 

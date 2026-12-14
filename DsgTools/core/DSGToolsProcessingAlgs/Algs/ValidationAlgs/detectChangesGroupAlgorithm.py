@@ -23,7 +23,7 @@
 from DsgTools.core.DSGToolsProcessingAlgs.algRunner import AlgRunner
 from qgis.PyQt import QtWidgets
 from qgis.PyQt.QtCore import QCoreApplication, QMetaType
-from processing.gui.wrappers import WidgetWrapper
+from DsgTools.gui.ProcessingUI.dsgWidgetWrapper import DsgWidgetWrapper
 from qgis.core import (
     Qgis,
     QgsFeature,
@@ -414,7 +414,7 @@ class DetectChangesBetweenGroups(ValidationAlgorithm):
         return DetectChangesBetweenGroups()
 
 
-class GroupsWidgetWrapper(WidgetWrapper):
+class GroupsWidgetWrapper(DsgWidgetWrapper):
     def __init__(self, *args, **kwargs):
         super(GroupsWidgetWrapper, self).__init__(*args, **kwargs)
 
@@ -466,9 +466,7 @@ class ParameterGroup(QgsProcessingParameterDefinition):
         return True
 
     def metadata(self):
-        return {
-            "widget_wrapper": "DsgTools.core.DSGToolsProcessingAlgs.Algs.ValidationAlgs.detectChangesGroupAlgorithm.GroupsWidgetWrapper"
-        }
+        return {"widget_wrapper": {"widget_type": "dsgtools_layer_tree_group"}}
 
     def valueAsPythonString(self, value, context):
         return str(value)

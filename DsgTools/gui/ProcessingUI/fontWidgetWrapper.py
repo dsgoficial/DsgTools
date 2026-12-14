@@ -21,10 +21,10 @@
  ***************************************************************************/
 """
 from qgis.PyQt.QtWidgets import QFontComboBox
-from processing.gui.wrappers import WidgetWrapper
+from DsgTools.gui.ProcessingUI.dsgWidgetWrapper import DsgWidgetWrapper
 
 
-class FontWidgetWrapper(WidgetWrapper):
+class FontWidgetWrapper(DsgWidgetWrapper):
     def __init__(self, *args, **kwargs):
         super(FontWidgetWrapper, self).__init__(*args, **kwargs)
 

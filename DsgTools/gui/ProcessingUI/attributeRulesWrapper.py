@@ -23,10 +23,10 @@
 from DsgTools.gui.CustomWidgets.OrderedPropertyWidgets.orderedAttributeRulesWidget import (
     OrderedAttributeRulesWidget,
 )
-from processing.gui.wrappers import WidgetWrapper
+from DsgTools.gui.ProcessingUI.dsgWidgetWrapper import DsgWidgetWrapper
 
 
-class AttributeRulesWrapper(WidgetWrapper):
+class AttributeRulesWrapper(DsgWidgetWrapper):
     def __init__(self, *args, **kwargs):
         super(AttributeRulesWrapper, self).__init__(*args, **kwargs)
 

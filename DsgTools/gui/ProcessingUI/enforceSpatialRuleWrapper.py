@@ -36,8 +36,8 @@ from qgis.PyQt.QtWidgets import (
     QVBoxLayout,
     QMessageBox,
 )
-from processing.gui.wrappers import (
-    WidgetWrapper,
+from DsgTools.gui.ProcessingUI.dsgWidgetWrapper import (
+    DsgWidgetWrapper,
     DIALOG_STANDARD,
     DIALOG_MODELER,
     DIALOG_BATCH,
@@ -52,13 +52,11 @@ from DsgTools.gui.CustomWidgets.OrderedPropertyWidgets.orderedTableWidget import
 )
 
 
-class EnforceSpatialRuleWrapper(WidgetWrapper):
+class EnforceSpatialRuleWrapper(DsgWidgetWrapper):
     __ATTRIBUTE_MAP_VERSION = 0.2
 
     def __init__(self, *args, **kwargs):
         super(EnforceSpatialRuleWrapper, self).__init__(*args, **kwargs)
-        self.messageBar = QgsMessageBar(self.panel)
-        self.panel.resizeEvent = self.resizeEvent
         self._lastError = ""
 
     def resizeEvent(self, e):
@@ -488,6 +486,8 @@ class EnforceSpatialRuleWrapper(WidgetWrapper):
         self.panel.otw.load = new_load
         self.panel.otw.save = new_save
 
+        self.messageBar = QgsMessageBar(self.panel)
+        self.panel.resizeEvent = self.resizeEvent
         return self.panel
 
     def parentLayerChanged(self, layer=None):

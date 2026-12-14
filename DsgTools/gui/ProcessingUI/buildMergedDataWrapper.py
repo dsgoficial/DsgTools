@@ -28,8 +28,8 @@ from qgis.gui import QgsMessageBar, QgsMapLayerComboBox, QgsFieldExpressionWidge
 from qgis.utils import iface
 from qgis.PyQt.QtCore import QSize
 from qgis.PyQt.QtWidgets import QWidget, QLineEdit, QVBoxLayout, QMessageBox, QSpinBox
-from processing.gui.wrappers import (
-    WidgetWrapper,
+from DsgTools.gui.ProcessingUI.dsgWidgetWrapper import (
+    DsgWidgetWrapper,
     DIALOG_STANDARD,
     DIALOG_MODELER,
     DIALOG_BATCH,
@@ -40,13 +40,11 @@ from DsgTools.gui.CustomWidgets.OrderedPropertyWidgets.orderedTableWidget import
 )
 
 
-class BuildMergedDataWrapper(WidgetWrapper):
+class BuildMergedDataWrapper(DsgWidgetWrapper):
     __ATTRIBUTE_MAP_VERSION = 1.0
 
     def __init__(self, *args, **kwargs):
         super(BuildMergedDataWrapper, self).__init__(*args, **kwargs)
-        self.messageBar = QgsMessageBar(self.panel)
-        self.panel.resizeEvent = self.resizeEvent
         self._lastError = ""
 
     def resizeEvent(self, e):
@@ -378,6 +376,8 @@ class BuildMergedDataWrapper(WidgetWrapper):
         self.panel.otw.load = new_load
         self.panel.otw.save = new_save
 
+        self.messageBar = QgsMessageBar(self.panel)
+        self.panel.resizeEvent = self.resizeEvent
         return self.panel
 
     def parentLayerChanged(self, layer=None):

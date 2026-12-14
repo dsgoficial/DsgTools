@@ -21,10 +21,10 @@
  ***************************************************************************/
 """
 from qgis.gui import QgsColorButton
-from processing.gui.wrappers import WidgetWrapper
+from DsgTools.gui.ProcessingUI.dsgWidgetWrapper import DsgWidgetWrapper
 
 
-class ColorWidgetWrapper(WidgetWrapper):
+class ColorWidgetWrapper(DsgWidgetWrapper):
     def __init__(self, *args, **kwargs):
         super(ColorWidgetWrapper, self).__init__(*args, **kwargs)
 

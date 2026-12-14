@@ -27,8 +27,8 @@ from qgis.gui import QgsMapLayerComboBox, QgsMessageBar
 from qgis.PyQt.QtWidgets import QMessageBox
 from qgis.utils import iface
 from qgis.PyQt.QtWidgets import QComboBox, QLineEdit, QDoubleSpinBox
-from processing.gui.wrappers import (
-    WidgetWrapper,
+from DsgTools.gui.ProcessingUI.dsgWidgetWrapper import (
+    DsgWidgetWrapper,
     DIALOG_STANDARD,
     DIALOG_MODELER,
     DIALOG_BATCH,
@@ -39,10 +39,9 @@ from DsgTools.gui.CustomWidgets.OrderedPropertyWidgets.orderedTableWidget import
 )
 
 
-class SnapHierarchyWrapper(WidgetWrapper):
+class SnapHierarchyWrapper(DsgWidgetWrapper):
     def __init__(self, *args, **kwargs):
         super(SnapHierarchyWrapper, self).__init__(*args, **kwargs)
-        self.messageBar = QgsMessageBar(self.panel)
 
     def mapLayerComboBox(self):
         """

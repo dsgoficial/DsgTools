@@ -23,7 +23,7 @@
 from builtins import range
 import os
 
-from processing.modeler.ModelerUtils import ModelerUtils
+from DsgTools.gui.ProcessingUI.modelerCompat import defaultModelFolder
 from qgis.PyQt import uic
 from qgis.PyQt.QtCore import pyqtSlot, Qt, QSettings
 from qgis.PyQt.QtWidgets import QMessageBox, QDialog, QFileDialog
@@ -38,7 +38,7 @@ class Options(QDialog, FORM_CLASS):
             os.path.dirname(__file__), "..", "..", "..", "core", "Misc", "QGIS_Models"
         )
     )
-    __qgisModelPath__ = ModelerUtils.modelsFolders()[0]
+    __qgisModelPath__ = defaultModelFolder()
 
     # # some options signals
     # modelPathChanged = pyqtSignal()

@@ -22,8 +22,8 @@
 """
 
 from qgis.PyQt.QtWidgets import QComboBox
-from processing.gui.wrappers import (
-    WidgetWrapper,
+from DsgTools.gui.ProcessingUI.dsgWidgetWrapper import (
+    DsgWidgetWrapper,
     DIALOG_STANDARD,
     DIALOG_MODELER,
     DIALOG_BATCH,
@@ -37,7 +37,7 @@ from DsgTools.gui.CustomWidgets.OrderedPropertyWidgets.orderedTableWidget import
 )
 
 
-class DbConversionWrapper(WidgetWrapper):
+class DbConversionWrapper(DsgWidgetWrapper):
     def __init__(self, *args, **kwargs):
         super(DbConversionWrapper, self).__init__(*args, **kwargs)
 
