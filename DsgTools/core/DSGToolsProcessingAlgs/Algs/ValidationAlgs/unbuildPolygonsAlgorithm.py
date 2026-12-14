@@ -28,6 +28,7 @@ from qgis.PyQt.QtCore import QCoreApplication
 
 from DsgTools.core.GeometricTools.layerHandler import LayerHandler
 from qgis.core import (
+    QgsExpression,
     Qgis,
     QgsProcessing,
     QgsProcessingException,
@@ -143,7 +144,9 @@ class UnbuildPolygonsAlgorithm(ValidationAlgorithm):
         geographicBoundaryLyr = self.parameterAsLayer(
             parameters, self.GEOGRAPHIC_BOUNDARY, context
         )
-        inputPolygonLyrIdSet = set(lyr.name() for lyr in inputPolygonLyrList)
+        # o prepareLayer grava o id de cada camada nos segmentos: a referência tem
+        # de ser o id, não o nome, ou nenhum contorno é reconhecido como único
+        inputPolygonLyrIdSet = set(lyr.id() for lyr in inputPolygonLyrList)
         multiStepFeedback = QgsProcessingMultiStepFeedback(21, feedback)
         currentStep = 0
         multiStepFeedback.setCurrentStep(currentStep)
@@ -342,8 +345,13 @@ class UnbuildPolygonsAlgorithm(ValidationAlgorithm):
         currentStep += 1
         multiStepFeedback.setCurrentStep(currentStep)
         multiStepFeedback.pushInfo(self.tr("Creating polygons from line network"))
+        # as linhas originais, não as cortadas: o polygonize já faz a união com
+        # noding exato. Os pedaços do native:splitwithlines saem com ruído de
+        # ponto flutuante que muda a cada execução (a ordem dos cortes depende
+        # da semente de hash do Qt), e pontas a 1e-16 uma da outra deixam anéis
+        # abertos: faces sumiam ou se fundiam ao acaso
         polygonizeOutput = self.algRunner.runPolygonize(
-            inputLyr=intersectedLines,
+            inputLyr=mergedLines,
             context=context,
             feedback=multiStepFeedback,
         )
@@ -565,7 +573,10 @@ class UnbuildPolygonsAlgorithm(ValidationAlgorithm):
             else QgsProcessingFeatureSourceDefinition(
                 inputLyr.id(), selectedFeaturesOnly=True
             ),
-            expression="@layer_id",
+            # o id da camada recebida, como constante: @layer_id seria avaliado
+            # na cópia que o Processing faz para o algoritmo filho, com outro id,
+            # e não casaria com a referência montada em processAlgorithm
+            expression=QgsExpression.quotedString(inputLyr.id()),
             fieldName="layer_id",
             fieldType=AlgRunner.FieldTypeText,
             feedback=feedback,

@@ -89,6 +89,11 @@ class DeaggregatorAlgorithm(QgsProcessingAlgorithm):
         nFeats = cacheLyr.featureCount()
         if nFeats == 0:
             return {}
+        # feições sem geometria são apagadas no laço abaixo; como têm uma parte
+        # só, precisam entrar na lista por conta própria
+        nullGeometryIdList = [
+            f["_featid"] for f in cacheLyr.getFeatures() if not f.hasGeometry()
+        ]
 
         currentStep += 1
         multiStepFeedback.setCurrentStep(currentStep)
@@ -97,13 +102,17 @@ class DeaggregatorAlgorithm(QgsProcessingAlgorithm):
         )
 
         deaggregatedFeatureCount = deaggregatedLyr.featureCount()
-        if deaggregatedFeatureCount == nFeats or deaggregatedFeatureCount == 0:
+        if not nullGeometryIdList and (
+            deaggregatedFeatureCount == nFeats or deaggregatedFeatureCount == 0
+        ):
             return {}
 
         currentStep += 1
         multiStepFeedback.setCurrentStep(currentStep)
         itemCounter = Counter(f["_featid"] for f in deaggregatedLyr.getFeatures())
-        candidateIdList = [k for k, v in itemCounter.items() if v > 1]
+        candidateIdList = [
+            k for k, v in itemCounter.items() if v > 1
+        ] + nullGeometryIdList
         nCandidates = len(candidateIdList)
         if nCandidates == 0:
             return {}

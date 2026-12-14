@@ -2,8 +2,7 @@
 # Roda os módulos de teste dentro do container, um processo por módulo, pelo
 # tests/run_local.py, e sai com 1 se algum falhar.
 #
-#   ./exec.sh             módulos que passam hoje (o que bloqueia o merge)
-#   ./exec.sh quebrados   módulos com falhas já registradas em tests/README.md
+#   ./exec.sh             todos os módulos (o que bloqueia o merge)
 #   ./exec.sh tests.x ... módulos escolhidos
 #
 # Os módulos rodam em paralelo, DSG_JOBS por vez (padrão: os núcleos da máquina).
@@ -34,17 +33,13 @@ PASSAM=(
   tests.test_sap3CorrectionAlgs
   tests.test_sqlInjectionCount
   tests.test_terrainHandler
-)
-
-# Estado conhecido em tests/README.md. O test_ValidationAlgorithms grava nos GPKG
-# de testing_datasets/ e expected_outputs/: roda sozinho, em job próprio.
-QUEBRADOS=(
+  # grava nos GPKG de testing_datasets/ e expected_outputs/, que nenhum outro
+  # módulo lê: pode rodar junto com os demais
   tests.test_ValidationAlgorithms
 )
 
 case "${1:-}" in
   "") MODULOS=("${PASSAM[@]}") ;;
-  quebrados) MODULOS=("${QUEBRADOS[@]}") ;;
   *) MODULOS=("$@") ;;
 esac
 

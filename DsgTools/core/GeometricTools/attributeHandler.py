@@ -68,14 +68,21 @@ class AttributeHandler(QObject):
         #     # we should return when under the normal behavior
         return newFeature
 
-    def getTuppleAttribute(self, feature, unifiedLyr, bList=None):
+    def getTuppleAttribute(self, feature, unifiedLyr, bList=None, ignoredIndexes=None):
+        """
+        Valores dos atributos da feição, em ordem de nome, como texto. Ficam de
+        fora os campos da lista negra e os índices em ignoredIndexes, que são da
+        camada de origem da feição (chave primária e campos virtuais): os índices
+        da camada unificada não servem, porque os campos dela são outros.
+        """
         bList = [] if bList is None else bList
+        ignoredIndexes = set() if ignoredIndexes is None else set(ignoredIndexes)
         attributes = [
             field.name()
             for idx, field in enumerate(feature.fields())
             if (
                 field.type() != 6
-                and idx not in unifiedLyr.primaryKeyAttributes()
+                and idx not in ignoredIndexes
                 and field.name() not in bList
             )
         ]

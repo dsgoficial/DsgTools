@@ -201,6 +201,8 @@ class LayerHandler(QObject):
         attributeBlackList="",
         onlySelected=False,
         feedback=None,
+        excludePrimaryKeys=True,
+        ignoreVirtualFields=True,
     ):
         if not epsg:
             epsg = layerList[0].crs().authid().split(":")[-1]
@@ -226,6 +228,8 @@ class LayerHandler(QObject):
             onlySelected=onlySelected,
             parameterDict=parameterDict,
             feedback=feedback,
+            excludePrimaryKeys=excludePrimaryKeys,
+            ignoreVirtualFields=ignoreVirtualFields,
         )
         self.addFeaturesToLayer(unified_layer, featList, msg="Populating unified layer")
         return unified_layer
@@ -267,14 +271,19 @@ class LayerHandler(QObject):
         onlySelected=False,
         parameterDict=None,
         feedback=None,
+        excludePrimaryKeys=True,
+        ignoreVirtualFields=True,
     ):
         parameterDict = {} if parameterDict is None else parameterDict
         featList = []
-        blackList = (
-            attributeBlackList.split(",")
-            if attributeBlackList is not None and "," in attributeBlackList
-            else []
-        )
+        # os algoritmos passam a lista do parâmetro; texto separado por vírgulas
+        # continua aceito
+        if attributeBlackList is None:
+            blackList = []
+        elif isinstance(attributeBlackList, str):
+            blackList = [i for i in attributeBlackList.split(",") if i]
+        else:
+            blackList = list(attributeBlackList)
         if feedback:
             multiStepFeedback = QgsProcessingMultiStepFeedback(len(layerList), feedback)
         for i, layer in enumerate(layerList):
@@ -285,6 +294,15 @@ class LayerHandler(QObject):
             # recording class name
             layername = layer.name()
             coordinateTransformer = self.getCoordinateTransformer(unifiedLyr, layer)
+            ignoredIndexes = set(
+                layer.primaryKeyAttributes() if excludePrimaryKeys else []
+            )
+            if ignoreVirtualFields:
+                ignoredIndexes |= {
+                    idx
+                    for idx in range(layer.fields().count())
+                    if layer.fields().fieldOrigin(idx) == Qgis.FieldOrigin.Expression
+                }
             iterator, size = self.getFeatureList(
                 layer, onlySelected=onlySelected, returnSize=True
             )
@@ -300,6 +318,7 @@ class LayerHandler(QObject):
                     attributeTupple=attributeTupple,
                     parameterDict=parameterDict,
                     coordinateTransformer=coordinateTransformer,
+                    ignoredIndexes=ignoredIndexes,
                 )
                 featList += newFeats
                 if feedback:
@@ -2947,16 +2966,18 @@ class LayerHandler(QObject):
             if len(fieldNames) > 1
             else f'"{fieldNames[0]}"'
         )
-        filteredWithCombinedAttributes: QgsVectorLayer = (
-            algRunner.runCreateFieldWithExpression(
-                joined,
-                expression=expression,
-                fieldName="combined_attr",
-                fieldType=2,
-                fieldLength=200,
-                context=context,
-                feedback=multiStepFeedback,
-            )
+        filteredWithCombinedAttributes: QgsVectorLayer = algRunner.runCreateFieldWithExpression(
+            joined,
+            expression=expression,
+            fieldName="combined_attr",
+            fieldType=2,
+            # sem limite: o valor concatena todos os atributos do centroide e
+            # serve para contar combinações distintas por polígono; truncado,
+            # passava do limite e a gravação falhava, e cortar faria
+            # combinações diferentes parecerem iguais
+            fieldLength=0,
+            context=context,
+            feedback=multiStepFeedback,
         )
         currentStep += 1
         if multiStepFeedback is not None:

@@ -1251,7 +1251,9 @@ class Tester(unittest.TestCase):
                     "INPUT_LAYERS": self.getInputLayers(
                         "geojson", "polygon_sliver", ["poligonos_1"]
                     ),
-                    "RATIO_TOL": 10,
+                    # área/perímetro² (adimensional, até ~0,08) desde e02378ec:
+                    # 0,02 separa as lascas (0,003 a 0,014) das demais (0,047 e 0,056)
+                    "RATIO_TOL": 0.02,
                     "SELECTED": False,
                     "SILENT": True,
                     "FLAGS": "memory:",
@@ -1262,7 +1264,9 @@ class Tester(unittest.TestCase):
                     "INPUT_LAYERS": self.getInputLayers(
                         "geojson", "polygon_sliver", ["poligonos_1"], idsToSelect=[0, 1]
                     ),
-                    "RATIO_TOL": 10,
+                    # área/perímetro² (adimensional, até ~0,08) desde e02378ec:
+                    # 0,02 separa as lascas (0,003 a 0,014) das demais (0,047 e 0,056)
+                    "RATIO_TOL": 0.02,
                     "SELECTED": True,
                     "SILENT": True,
                     "FLAGS": "memory:",

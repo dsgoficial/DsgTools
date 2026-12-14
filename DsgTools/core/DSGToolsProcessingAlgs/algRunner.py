@@ -68,13 +68,24 @@ def sanitizeProcessingParams(params, context=None):
     In Qt6, QgsMapLayer objects cannot be auto-converted to QVariant in dicts
     passed to processing.run(). We register unregistered layers in the
     context's temporaryLayerStore and pass their IDs instead."""
+    # a mesma camada em dois parâmetros tem de virar o mesmo id: clones
+    # distintos fazem o algoritmo achar que são camadas diferentes (o
+    # native:splitwithlines, com INPUT e LINES iguais, passaria a cortar cada
+    # linha por ela mesma)
+    registered = {}
+
+    def register(layer):
+        if id(layer) not in registered:
+            registered[id(layer)] = _registerLayer(layer, context)
+        return registered[id(layer)]
+
     sanitized = {}
     for key, value in params.items():
         if isinstance(value, QgsMapLayer):
-            sanitized[key] = _registerLayer(value, context)
+            sanitized[key] = register(value)
         elif isinstance(value, list):
             sanitized[key] = [
-                _registerLayer(item, context) if isinstance(item, QgsMapLayer) else item
+                register(item) if isinstance(item, QgsMapLayer) else item
                 for item in value
             ]
         else:

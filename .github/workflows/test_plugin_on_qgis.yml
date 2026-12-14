@@ -29,29 +29,6 @@ jobs:
         if: always()
         run: ./stop.sh
 
-  # Módulos com falhas já registradas em tests/README.md: rodam para que a melhora
-  # ou a piora apareça no log, sem reprovar e sem atrasar o check obrigatório
-  test-desktop-known-failures:
-    runs-on: ubuntu-latest
-    env:
-      QGIS_IMAGE: qgis/qgis:4.2
-    defaults:
-      run:
-        working-directory: .docker
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-        with:
-          submodules: 'true'
-      - name: Start the environment
-        run: ./start.sh
-      - name: Tests with known failures
-        continue-on-error: true
-        run: ./exec.sh quebrados
-      - name: Stop the environment
-        if: always()
-        run: ./stop.sh
-
   # A versão estável mais nova do QGIS: pega o que ela remove antes do
   # lançamento (o 4.4 apagou processing.gui.wrappers e processing.modeler)
   test-desktop-qgis-stable:
