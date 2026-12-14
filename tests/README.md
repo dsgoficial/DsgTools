@@ -62,7 +62,8 @@ o check obrigatório da master, reprova quando falha um módulo da lista `PASSAM
 do `.docker/exec.sh`; a lista `QUEBRADOS`, o estado conhecido abaixo, roda no
 mesmo job sem reprovar. Módulo que sai do estado conhecido passa para `PASSAM`.
 O job `test-desktop-qgis-stable` repete a lista `PASSAM` na versão estável mais
-nova do QGIS, sem reprovar.
+nova do QGIS e também reprova; para bloquear o merge na master, ele precisa estar
+entre os checks obrigatórios da proteção do branch.
 
 Para rodar igual à CI, com Docker:
 
