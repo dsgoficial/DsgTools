@@ -2,26 +2,57 @@ name: unittests
 
 on:
   push:
-    branches: [master]
+    branches: [master, dev]
   pull_request:
     branches: [master, dev]
 
 jobs:
+  # O nome deste job é o check obrigatório da master ("test-desktop"): não renomear
+  # nem transformar em matriz, que muda o nome do check.
   test-desktop:
     runs-on: ubuntu-latest
+    env:
+      QGIS_IMAGE: qgis/qgis:4.2
     defaults:
       run:
         working-directory: .docker
     steps:
       - name: Check out repository
-        uses: actions/checkout@v2
+        uses: actions/checkout@v4
         with:
           submodules: 'true'
-      - name: Pull docker images
-        run: docker compose pull
+      - name: Start the environment
+        run: ./start.sh
+      - name: Tests
+        run: ./exec.sh
+      # Módulos com falhas já registradas em tests/README.md: rodam para que a
+      # melhora ou a piora apareça no log, mas não reprovam o job
+      - name: Tests with known failures
+        if: always()
+        continue-on-error: true
+        run: ./exec.sh quebrados
+      - name: Stop the environment
+        if: always()
+        run: ./stop.sh
+
+  # A versão estável mais nova do QGIS: pega o que ela remove antes do
+  # lançamento (o 4.4 apagou processing.gui.wrappers e processing.modeler)
+  test-desktop-qgis-stable:
+    runs-on: ubuntu-latest
+    env:
+      QGIS_IMAGE: qgis/qgis:4.4
+    defaults:
+      run:
+        working-directory: .docker
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          submodules: 'true'
       - name: Start the environment
         run: ./start.sh
       - name: Tests
         run: ./exec.sh
       - name: Stop the environment
-        run: docker compose down
+        if: always()
+        run: ./stop.sh

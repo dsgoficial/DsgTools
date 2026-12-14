@@ -1,13 +1,14 @@
-version: '3'
-
 services:
   qgis:
-    image: qgis/qgis:release-3_30
+    image: ${QGIS_IMAGE:-qgis/qgis:4.2}
     container_name: dsgtools-testing-env
+    # o container só hospeda os testes, que o exec.sh dispara por docker exec
+    command: ["sleep", "infinity"]
     volumes:
-      # - /tmp/.X11-unix:/tmp/.X11-unix
-      - ../DsgTools:/tests_directory
-      - ../tests:/tests_directory/tests
+      - ..:/repo
+    working_dir: /repo
     environment:
-      # - DISPLAY=unix$DISPLAY
-      - DISPLAY=:99
+      - QT_QPA_PLATFORM=offscreen
+      - QGIS_PREFIX_PATH=/usr
+      # sobrescreve o PYTHONPATH da imagem: o pacote qgis mora em /usr/share/qgis/python
+      - PYTHONPATH=/usr/share/qgis/python:/usr/share/qgis/python/plugins
