@@ -1,6 +1,6 @@
 # CHANGELOG
 
-## 5.4.0 - dev
+## 5.4.0 - 2026-12-14
 
 Novas Funcionalidades:
 
@@ -26,6 +26,7 @@ Melhorias:
 - Atualiza o modelo EDGV 3.0 para a implementação 1.1.7 (classes `enc_central_geradora_eolica_l`, `enc_est_gerad_energia_eletrica_l`, `hid_foz_maritima_a` e `lml_limite_legal_l`, e o domínio `tipo_limite_legal`), o EDGV 3.0 Topo para a 1.4.6 e o EDGV 3.0 Orto para a 2.5.4 (classe `llp_localidade_a` nos dois), iguais aos do repositório dsgoficial/modelagens;
 - Remove a criação de banco por thread (`PostgisDbThread`), que não tinha chamador e apontava para arquivos SQL que não existem mais;
 - O menu BDGEx passa a usar o BDGEx novo (`app-bdgex.eb.mil.br`), que substitui o `bdgex.eb.mil.br`. Os índices de produtos passam às camadas `Indice_Matricial_*` e `Indice_Vetorial_*` do host novo. Saem do menu as três camadas WFS (municípios, estados e capitais) e o limite municipal do grupo de informação política, que o host novo não serve. Imagens Rapideye e Landsat 7 e as curvas de nível 1:100.000 seguem no host antigo enquanto o novo não as entrega;
+- Identificar e corrigir geometrias inválidas (Identify And Fix Invalid Geometries), com a correção ligada, aponta a feição que a correção dividiu em mais de uma (gravata, buraco fora da casca, multiparte, anel que se toca), num ponto da parte que fica com a feição, e toda parte da divisão com área abaixo de 1 m², num ponto da própria parte, os dois com o id da feição de origem. Antes a divisão não deixava apontamento nenhum, porque o resultado é válido. A área sai do plano da projeção, ou de um plano equivalente centrado na parte quando o SRC é geográfico;
 
 Correções de bug:
 
@@ -33,6 +34,13 @@ Correções de bug:
 - Corrige a criação de banco EDGV 2.1.3 Pro, que falhava com "relação layer_styles já existe" porque o modelo já traz a tabela de estilos;
 - Corrige a listagem de camadas com feições ao carregar camadas, que depois da primeira tabela sem permissão de leitura descartava em silêncio todas as tabelas seguintes;
 - Corrige a construção de polígonos por centroide e fronteira (Build Polygons From Center Points and Boundaries), que abortava com "Incorrect parameter value for LAYERS" quando a checagem de fronteiras não utilizadas estava ligada e a saída de flags ia para arquivo: a checagem relia a camada de flags pelo caminho de um arquivo que o próprio algoritmo ainda não tinha fechado. Os polígonos de flag passam a ser montados em memória para a checagem. Na interface o defeito não aparecia, porque a saída padrão das flags é temporária; aparecia na linha de comando (qgis_process e dsgtools_cli) e em modelo com saída gravada em arquivo;
+- Corrige Identificar e corrigir geometrias inválidas (Identify And Fix Invalid Geometries) com a correção ligada, que desde 2023 não corrigia nada: o resultado da correção era descartado e a geometria saía igual. Com a camada fora de edição, a geometria nova também era ignorada em silêncio e as partes novas entravam ao lado da original inválida. A camada passa a entrar em edição, a geometria é corrigida, e só o que segue inválido depois da correção é apontado;
+- Corrige o raio de busca dos algoritmos de validação no QGIS 4: o buffer em volta do ponto saía um losango (GEOS 3.14), com área de 8 em vez de 12,57 para raio 2, e o que estava a 0,85 do raio na diagonal ficava de fora. O raio passa a ser um círculo em Identify Dangles, Identify Vertex Near Edges, Add Unshared Vertex on Shared Edges, Identify Geometries With Large Vertex Density, Identify Polygon Undershoots, Verify Adjacent Geographic Boundary Data e no nó de terceira ordem da Extract Spot Elevation;
+- Corrige Identificar pontas soltas (Identify Dangles) com a entrada como camada de fronteira, que apontava como solta a ponta ligada a uma feição de filtro quando havia outra feição da entrada ou um segundo filtro no raio, e a ponta presa no interior de outra linha da entrada quando havia um filtro no raio sem tocá-la. Identificar pontas soltas pequenas de primeira ordem (Identify Small First Order Dangles), que usa esse modo, deixa de apontar o trecho curto preso na rede e fechado por barragem, e o ramal que sai do meio de outra linha e acaba na via. Sem camada de fronteira nada muda;
+- Corrige Ajustar conectividade de rede (Adjust Network Connectivity), que deixava de ajustar toda ponta solta com outra linha dentro da caixa envolvente do raio e, com dois alvos a menos da tolerância um do outro, deixava a linha indo e voltando sobre a base. Cada ponta vai ao ponto mais próximo das linhas, e os alvos a menos da tolerância um do outro se fundem num nó só;
+- Corrige o snap hierárquico (Hierarchical Snap layer on layer), que parava nos modos 0 e 1 com "A field with the same name (featid) already exists" a partir do QGIS 3.44, parava com AttributeError quando rodava sem moldura (parâmetro opcional), e no snap de polígonos e pontos na moldura usava a tolerância no lugar do modo escolhido, de modo que o polígono ganhava o vértice da moldura mesmo com o modo que não insere vértices;
+- Corrige Aplicar regras espaciais (Enforce spatial rules) com filtro e camada em SRC diferente do projeto, que parava com "Could not load source layer for INPUT";
+- Corrige Corrigir fluxo de drenagem (Fix Drainage Flow), que parava com divisão por zero quando o filtro de direção fixada e a moldura já orientavam toda a rede;
 
 ## 5.2.1 - 2026-09-17
 
