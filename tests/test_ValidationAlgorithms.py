@@ -1379,6 +1379,28 @@ class Tester(unittest.TestCase):
                     "ogr",
                 )
 
+    @staticmethod
+    def sameFeaturesInAnyOrder(targetFeats, refFeats, attributes):
+        """
+        Diz se cada feição de referência tem uma de saída, ainda não usada, com a
+        mesma geometria e os mesmos atributos, sem olhar o fid.
+        """
+        pending = list(targetFeats)
+        for refFeat in refFeats:
+            refNames = refFeat.fields().names()
+            for i, testFeat in enumerate(pending):
+                if not (
+                    testFeat.geometry().isGeosEqual(refFeat.geometry())
+                    or testFeat.geometry().equals(refFeat.geometry())
+                ):
+                    continue
+                if all(testFeat[a] == refFeat[a] for a in attributes if a in refNames):
+                    del pending[i]
+                    break
+            else:
+                return False
+        return not pending
+
     def compareLayers(
         self,
         target,
@@ -1428,6 +1450,14 @@ class Tester(unittest.TestCase):
                 return "Incorrect set of attributes for output layer (missing '{attr}').".format(
                     attr=fieldname
                 )
+        if self.sameFeaturesInAnyOrder(
+            targetFeatDict.values(),
+            refFeatDict.values(),
+            [a for a in targetFieldNames if a not in attributeBlackList],
+        ):
+            # a ordem de saída das flags (e com ela o fid) depende da ordem de
+            # iteração do algoritmo, e não faz parte do resultado
+            return ""
         msg = ""
         for featId, refFeat in refFeatDict.items():
             if featId not in targetFeatDict:

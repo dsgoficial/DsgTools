@@ -33,7 +33,6 @@ jobs:
   # ou a piora apareça no log, sem reprovar e sem atrasar o check obrigatório
   test-desktop-known-failures:
     runs-on: ubuntu-latest
-    continue-on-error: true
     env:
       QGIS_IMAGE: qgis/qgis:4.2
     defaults:
@@ -47,6 +46,7 @@ jobs:
       - name: Start the environment
         run: ./start.sh
       - name: Tests with known failures
+        continue-on-error: true
         run: ./exec.sh quebrados
       - name: Stop the environment
         if: always()

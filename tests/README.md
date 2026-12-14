@@ -98,11 +98,14 @@ seguiu, e só voltaram a ser visíveis quando passaram a ser executados de novo:
   `implementationVersion` devolve `""` para NULL; e saíram os testes de
   `getAggregationAttributes` e `makeValueRelationDict`, removidos como código morto em
   `ac0a7e48`. Os 62 testes passam.
-- `test_ValidationAlgorithms` segue fora da lista que reprova a CI: 15 dos 28 testes
+- `test_ValidationAlgorithms` segue fora da lista que reprova a CI: 7 dos 28 testes
   falham (2026-12-14, QGIS 4.4.0), todos comparando a saída com a esperada; os dois
-  de simplificação pulam sem GRASS. Seis falham só pelo nome da camada no `reason`
-  (`cb_hid_corredeira_l` na saída, `hid_corredeira_l` no esperado). O
-  `buildpolygonsfromcenterpointsandboundariesalgorithm` acusa um defeito do
+  de simplificação pulam sem GRASS. Falham `adjustnetworkconnectivity`,
+  `deaggregategeometries` e `dissolvepolygonswithsameattributes` (alteram a camada
+  de entrada e antes passavam sem comparar nada, porque devolvem `{}`),
+  `identifyandfixinvalidgeometries` (2 flags em vez de 3, com outro texto),
+  `identifypolygonsliver`, `unbuildpolygonsalgorithm` e
+  `buildpolygonsfromcenterpointsandboundariesalgorithm`, este por defeito do
   algoritmo: o campo `combined_attr` tem 200 caracteres e o valor combinado chega a
   207. O módulo grava nos GPKG de `testing_datasets/` e `expected_outputs/`;
   restaure-os com `git checkout -- tests/testing_datasets tests/expected_outputs`
@@ -117,7 +120,13 @@ seguiu, e só voltaram a ser visíveis quando passaram a ser executados de novo:
     146 s para 46 s); algoritmos que alteram a entrada e não têm saída são
     comparados pela própria entrada; e os fixtures ganharam os parâmetros que se
     tornaram obrigatórios (`BUILD_CACHE`, `GROUP_BY_SPATIAL_PARTITION`,
-    `INVALID_POLYGON_LOCATION`, `UNUSED_BOUNDARY_LINES`).
+    `INVALID_POLYGON_LOCATION`, `UNUSED_BOUNDARY_LINES`). As flags são comparadas
+    também sem depender da ordem (o fid de saída segue a ordem de iteração do
+    algoritmo). Oito saídas esperadas tiveram o `reason` atualizado, só depois de
+    conferir, feição a feição, que geometria e contagem batiam e que a diferença
+    era só o nome da camada com o prefixo `cb_`, o valor sem arredondar ou a
+    ordem dos ids; o `identifyduplicatedfeatures` e o `identifyduplicatedgeometries`
+    passaram a listar os ids em ordem, que antes variava entre execuções.
   - `test_networkGuard` esperava 5 s fixos por teste pelos downloads de SVG; agora
     espera a rede aquietar (nenhuma requisição pendente há 0,3 s), de 56 s para 16 s.
   - `test_CustomButtonSetup` e `test_DsgToolsProcessingModel` foram apagados: testavam
