@@ -48,8 +48,10 @@ from qgis.PyQt.QtWidgets import (
     QFileDialog,
     QMessageBox,
 )
-from processing.modeler.ModelerUtils import ModelerUtils
-from processing.modeler.ModelerDialog import ModelerDialog
+from DsgTools.gui.ProcessingUI.modelerCompat import (
+    defaultModelFolder,
+    openModelDesigner,
+)
 
 from DsgTools.core.DSGToolsWorkflow.workflow import (
     dsgtools_workflow_from_dict,
@@ -62,7 +64,7 @@ FORM_CLASS, _ = uic.loadUiType(
 
 
 class WorkflowSetupDialog(QDialog, FORM_CLASS):
-    __qgisModelPath__ = ModelerUtils.modelsFolders()[0]
+    __qgisModelPath__ = defaultModelFolder()
     (
         ON_FLAGS_HALT,
         ON_FLAGS_WARN,
@@ -353,10 +355,7 @@ class WorkflowSetupDialog(QDialog, FORM_CLASS):
             == QMessageBox.StandardButton.Yes
         ):
             return
-        dlg = ModelerDialog.create()
-        dlg.loadModel(filename)
-        dlg.show()
-        dlg.activate()
+        openModelDesigner(filename)
 
     def onFlagsWidget(self, option=None):
         """

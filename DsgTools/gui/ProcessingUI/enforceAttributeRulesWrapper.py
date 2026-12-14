@@ -26,8 +26,8 @@ from qgis.core import QgsProject, QgsVectorLayer
 from qgis.gui import QgsFieldExpressionWidget
 from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtWidgets import QMessageBox, QHeaderView, QComboBox, QLineEdit
-from processing.gui.wrappers import (
-    WidgetWrapper,
+from DsgTools.gui.ProcessingUI.dsgWidgetWrapper import (
+    DsgWidgetWrapper,
     DIALOG_STANDARD,
     DIALOG_MODELER,
     DIALOG_BATCH,
@@ -45,7 +45,7 @@ from DsgTools.gui.CustomWidgets.BasicInterfaceWidgets.layerAndFieldSelectorWidge
 from ...core.Utils.utils import ValidateImportedDataMethods
 
 
-class EnforceAttributeRulesWrapper(WidgetWrapper):
+class EnforceAttributeRulesWrapper(DsgWidgetWrapper):
     """
     This component is used to manage the creation of an interface, which has
     been customized, for a specific type of parameter used in QGIS processing
