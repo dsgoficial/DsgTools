@@ -41,6 +41,7 @@ from qgis.PyQt.QtGui import QColor
 from qgis.PyQt.QtWidgets import QMenu, QApplication
 
 from DsgTools.core.GeometricTools.geometryHandler import GeometryHandler
+from DsgTools.core.Utils.layerIdentity import isVersionedLayer, layerSourceName
 
 
 class AbstractSelectionTool(QgsMapTool):
@@ -353,7 +354,11 @@ class AbstractSelectionTool(QgsMapTool):
             # get layer database name
             dsUri = cl.dataProvider().dataSourceUri()
             temp = []
-            if "/" in dsUri or "\\" in dsUri:
+            if isVersionedLayer(cl):
+                # SAP 3.0 versioned layer: its address carries the service
+                # URL, so it is named by repository instead.
+                db_name = layerSourceName(cl)
+            elif "/" in dsUri or "\\" in dsUri:
                 db_name = dsUri.split("|")[0] if "|" in dsUri else dsUri
                 db_name = os.path.basename(
                     db_name.split("'")[1] if "'" in db_name else db_name

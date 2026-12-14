@@ -29,6 +29,8 @@ from qgis.PyQt.QtWidgets import QTableWidgetItem, QDockWidget
 from qgis.PyQt.QtSql import QSqlDatabase, QSqlQuery
 from qgis.core import QgsVectorLayer, QgsProject
 
+from DsgTools.core.Utils.credentialStore import uriCredentials
+
 FORM_CLASS, _ = uic.loadUiType(os.path.join(os.path.dirname(__file__), "code_list.ui"))
 
 
@@ -243,6 +245,10 @@ class CodeList(QDockWidget, FORM_CLASS):
         currentLayer = (
             table if isinstance(table, QgsVectorLayer) else self.layerByName(table)
         )
+        if currentLayer.providerType() == "dsgversioning":
+            # SAP 3.0 versioned layer: no database to open; its codes come
+            # from the ValueMap the provider sets from the repository model.
+            return ret
         if currentLayer.isValid():
             try:
                 uri = currentLayer.dataProvider().uri()
@@ -259,8 +265,10 @@ class CodeList(QDockWidget, FORM_CLASS):
                     db.setHostName(uri.host())
                     db.setPort(int(uri.port()))
                     db.setDatabaseName(uri.database())
-                    db.setUserName(uri.username())
-                    db.setPassword(uri.password())
+                    # a layer with authcfg has no password in its URI (CDCiber 4.2)
+                    user, password = uriCredentials(uri)
+                    db.setUserName(user)
+                    db.setPassword(password)
                     sql = "select code, code_name from dominios.{field} order by code"
                 if not db.open():
                     db.close()
@@ -315,6 +323,9 @@ class CodeList(QDockWidget, FORM_CLASS):
         currentLayer = (
             table if isinstance(table, QgsVectorLayer) else self.layerByName(table)
         )
+        if currentLayer.providerType() == "dsgversioning":
+            # SAP 3.0 versioned layer: no database to open (see above).
+            return ret
         if currentLayer.isValid():
             try:
                 uri = currentLayer.dataProvider().uri()
@@ -339,8 +350,10 @@ class CodeList(QDockWidget, FORM_CLASS):
                     db.setHostName(uri.host())
                     db.setPort(int(uri.port()))
                     db.setDatabaseName(uri.database())
-                    db.setUserName(uri.username())
-                    db.setPassword(uri.password())
+                    # a layer with authcfg has no password in its URI (CDCiber 4.2)
+                    user, password = uriCredentials(uri)
+                    db.setUserName(user)
+                    db.setPassword(password)
                     sql = "select code, code_name from dominios.{field} order by code".format(
                         field=field
                     )

@@ -26,6 +26,7 @@ from qgis.gui import QgsMapTool
 from qgis.utils import iface
 from qgis.PyQt import QtGui, QtCore
 
+from DsgTools.core.Utils.layerIdentity import filterableLayers, spatialFilterSubset
 
 class SpatialFilter(QgsMapTool):
     def __init__(self, stackButton):
@@ -118,20 +119,19 @@ class SpatialFilter(QgsMapTool):
 
             core.QgsProject.instance().addMapLayer(vlyr)
             self.myRubberBand.reset(core.Qgis.GeometryType.Polygon)
-            string = f"(geom && ST_GEOMFROMEWKT('SRID={rep};{g}')) AND ST_INTERSECTS(geom, ST_GEOMFROMEWKT('SRID={rep};{g}'))"
             layers = core.QgsProject.instance().mapLayers().values()
 
             layersBacklist = self.getLayersBacklist()
 
-            for layer in layers:
-                if (
-                    not isinstance(layer, core.QgsVectorLayer)
-                    or layer.dataProvider().name() != "postgres"
-                    or layer.dataProvider().uri().table() in layersBacklist
-                ):
-                    continue
+            # PostGIS, SAP 3.0 versioned layers (dsgversioning) and ogr, each
+            # in the filter language of its provider, in its own CRS.
+            for layer in filterableLayers(layers, layersBacklist):
                 try:
-                    layer.setSubsetString(string)
+                    string = spatialFilterSubset(
+                        layer, geomP, canvas.mapSettings().destinationCrs()
+                    )
+                    if string is not None:
+                        layer.setSubsetString(string)
                 except Exception:
                     pass
 

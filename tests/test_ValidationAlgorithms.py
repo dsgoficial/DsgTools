@@ -41,6 +41,8 @@ from qgis.core import (
     QgsProcessingContext,
     QgsProcessingFeedback,
     QgsCoordinateReferenceSystem,
+    QgsFeature,
+    QgsGeometry,
 )
 
 from qgis.testing import unittest
@@ -449,17 +451,21 @@ class Tester(unittest.TestCase):
             ],
             "dsgtools:identifydangles": [
                 {
+                    # TYPE virou IGNORE_DANGLES_ON_UNSEGMENTED_LINES e IGNOREINNER
+                    # saiu (a busca na própria camada roda sempre) na refatoração
+                    # 4a563fa3. O algoritmo de então só apontava quase-encontro,
+                    # que é o INPUT_IS_BOUDARY_LAYER desligado.
                     "__comment": "'Normal' test: checks if it works.",
                     "FLAGS": "memory:",
-                    "IGNOREINNER": False,
+                    "IGNORE_DANGLES_ON_UNSEGMENTED_LINES": False,
                     "INPUT": self.getInputLayers(
                         "sqlite", "banco_capacitacao", ["cb_hid_trecho_drenagem_l"]
                     )[0],
+                    "INPUT_IS_BOUDARY_LAYER": False,
                     "LINEFILTERLAYERS": "",
                     "POLYGONFILTERLAYERS": "",
                     "SELECTED": False,
                     "TOLERANCE": 2,
-                    "TYPE": False,
                 }
             ],
             "dsgtools:identifyduplicatedpointsoncoverage": [
@@ -1670,6 +1676,178 @@ class Tester(unittest.TestCase):
     def test_identifyandfixinvalidgeometries(self):
         self.assertEqual(self.testAlg("dsgtools:identifyandfixinvalidgeometries"), "")
 
+    def _memoryLayerForFixTest(self, uri, name, rows):
+        from qgis.core import QgsFeature, QgsGeometry
+
+        lyr = QgsVectorLayer(uri, name, "memory")
+        feats = []
+        for wkt, nome in rows:
+            feat = QgsFeature(lyr.fields())
+            feat.setGeometry(QgsGeometry.fromWkt(wkt))
+            feat.setAttributes([nome])
+            feats.append(feat)
+        lyr.dataProvider().addFeatures(feats)
+        QgsProject.instance().addMapLayer(lyr)
+        return lyr
+
+    def _runFixInvalidGeometries(self, lyr):
+        context = QgsProcessingContext()
+        context.setProject(QgsProject.instance())
+        return processing.run(
+            "dsgtools:identifyandfixinvalidgeometries",
+            {
+                "INPUT": lyr,
+                "SELECTED": False,
+                "IGNORE_CLOSED": False,
+                "TYPE": True,
+                "FLAGS": "memory:",
+            },
+            None,
+            QgsProcessingFeedback(),
+            context,
+        )["FLAGS"]
+
+    def test_identifyandfixinvalidgeometries_fix_input(self):
+        """
+        TYPE=True must fix what make_valid can fix, keep the flag of what it
+        cannot fix, flag each feature the fix split into more than one feature
+        and each part below the minimum area, and leave valid geometries
+        untouched, whether or not the layer is in edit mode.
+        """
+        square = (
+            "Polygon((-44.98 -23, -44.97 -23, -44.97 -22.99, -44.98 -22.99, -44.98 -23))"
+        )
+        bowtie = "Polygon((-45 -23, -44.99 -22.99, -44.99 -23, -45 -22.99, -45 -23))"
+        bowtieAndSquare = (
+            "MultiPolygon(((-45 -23, -44.99 -22.99, -44.99 -23, -45 -22.99, -45 -23)),"
+            "((-44.98 -23, -44.97 -23, -44.97 -22.99, -44.98 -22.99, -44.98 -23)))"
+        )
+        validMulti = (
+            "MultiPolygon(((-44.96 -23, -44.95 -23, -44.95 -22.99, -44.96 -22.99,"
+            " -44.96 -23)))"
+        )
+        selfCrossingLine = "LineString(-45 -23, -44.99 -22.99, -44.99 -23, -45 -22.99)"
+        # bowtie with a lobe of about 0.01 m2, below the minimum part area
+        sliverBowtie = (
+            "Polygon((-44.92 -23, -44.82 -23, -44.82 -22.9, -44.919999 -23.000001,"
+            " -44.92 -23))"
+        )
+
+        def splitFlags(flags, featid, msg):
+            reasons = [
+                f["reason"] for f in flags.getFeatures() if str(f["featid"]) == featid
+            ]
+            self.assertEqual(len(reasons), flags.featureCount(), msg)
+            return reasons
+        layers = []
+        try:
+            for editing in (False, True):
+                polygons = self._memoryLayerForFixTest(
+                    "Polygon?crs=EPSG:4674&field=nome:string",
+                    "fix_polygons",
+                    [(bowtie, "bowtie"), (square, "square")],
+                )
+                multi = self._memoryLayerForFixTest(
+                    "MultiPolygon?crs=EPSG:4674&field=nome:string",
+                    "fix_multipolygons",
+                    [(bowtieAndSquare, "bowtie_and_square"), (validMulti, "valid")],
+                )
+                lines = self._memoryLayerForFixTest(
+                    "LineString?crs=EPSG:4674&field=nome:string",
+                    "fix_lines",
+                    [(selfCrossingLine, "self_crossing")],
+                )
+                slivers = self._memoryLayerForFixTest(
+                    "Polygon?crs=EPSG:4674&field=nome:string",
+                    "fix_slivers",
+                    [(sliverBowtie, "sliver_bowtie")],
+                )
+                layers += [polygons, multi, lines, slivers]
+                if editing:
+                    for lyr in (polygons, multi, lines, slivers):
+                        lyr.startEditing()
+                untouched = {
+                    lyr.name(): {
+                        f["nome"]: f.geometry().asWkt()
+                        for f in lyr.getFeatures()
+                        if f["nome"] in ("square", "valid", "self_crossing")
+                    }
+                    for lyr in (polygons, multi, lines)
+                }
+                msg = "editing={0}".format(editing)
+
+                bowtieId = str(
+                    next(
+                        f.id() for f in polygons.getFeatures() if f["nome"] == "bowtie"
+                    )
+                )
+                flags = self._runFixInvalidGeometries(polygons)
+                # the only flag is the split of the bowtie, with its id
+                self.assertEqual(flags.featureCount(), 1, msg)
+                reasons = splitFlags(flags, bowtieId, msg)
+                self.assertIn("split the geometry into 2 features", reasons[0], msg)
+                feats = list(polygons.getFeatures())
+                # the bowtie becomes two triangles; the square stays as it is
+                self.assertEqual(len(feats), 3, msg)
+                self.assertTrue(all(f.geometry().isGeosValid() for f in feats), msg)
+                self.assertAlmostEqual(
+                    sum(f.geometry().area() for f in feats), 1.5e-4, places=10
+                )
+                self.assertEqual([f["nome"] for f in feats].count("bowtie"), 2, msg)
+
+                multiId = str(
+                    next(
+                        f.id()
+                        for f in multi.getFeatures()
+                        if f["nome"] == "bowtie_and_square"
+                    )
+                )
+                flags = self._runFixInvalidGeometries(multi)
+                self.assertEqual(flags.featureCount(), 1, msg)
+                reasons = splitFlags(flags, multiId, msg)
+                self.assertIn("split the geometry into 3 features", reasons[0], msg)
+                feats = list(multi.getFeatures())
+                self.assertTrue(all(f.geometry().isGeosValid() for f in feats), msg)
+                self.assertAlmostEqual(
+                    sum(f.geometry().area() for f in feats), 2.5e-4, places=10
+                )
+
+                # make_valid does not change a valid, non simple line: nothing
+                # is fixed and the original flag must be kept
+                flags = self._runFixInvalidGeometries(lines)
+                self.assertEqual(flags.featureCount(), 1, msg)
+                self.assertEqual(lines.featureCount(), 1, msg)
+
+                # the sliver bowtie: the split and the lobe below the minimum
+                # area are flagged once each, with the source id. When the
+                # lobe is the part that keeps the feature (the order of the
+                # parts is not fixed), both reasons share one flag point
+                sliverId = str(next(slivers.getFeatures()).id())
+                flags = self._runFixInvalidGeometries(slivers)
+                self.assertIn(flags.featureCount(), (1, 2), msg)
+                reasons = "".join(splitFlags(flags, sliverId, msg))
+                self.assertEqual(
+                    reasons.count("split the geometry into 2 features"), 1, msg
+                )
+                self.assertEqual(reasons.count("below the minimum"), 1, msg)
+                self.assertEqual(slivers.featureCount(), 2, msg)
+                self.assertTrue(
+                    all(f.geometry().isGeosValid() for f in slivers.getFeatures()), msg
+                )
+
+                for lyr in (polygons, multi, lines):
+                    current = {
+                        f["nome"]: f.geometry().asWkt()
+                        for f in lyr.getFeatures()
+                        if f["nome"] in untouched[lyr.name()]
+                    }
+                    self.assertEqual(current, untouched[lyr.name()], msg)
+        finally:
+            for lyr in layers:
+                if lyr.isEditable():
+                    lyr.rollBack()
+                QgsProject.instance().removeMapLayer(lyr.id())
+
     def test_identifyduplicatedfeatures(self):
         self.assertEqual(self.testAlg("dsgtools:identifyduplicatedfeatures"), "")
 
@@ -1695,8 +1873,331 @@ class Tester(unittest.TestCase):
     def test_identifysmallpolygons(self):
         self.assertEqual(self.testAlg("dsgtools:identifysmallpolygons"), "")
 
+    def comparePointLayersAsSets(self, output, expected, distTol=1e-5):
+        """
+        Compares two point layers as sets of points, regardless of feature order,
+        feature ids and attributes.
+        :param output: (QgsVectorLayer) layer to be checked.
+        :param expected: (QgsVectorLayer) layer to be used as reference.
+        :param distTol: (float) maximum distance for two points to match.
+        :return: (str) message containing the differences ("" if none).
+        """
+        if not isinstance(output, QgsVectorLayer) or not output.isValid():
+            return "Output is not a valid vector layer."
+        if not isinstance(expected, QgsVectorLayer) or not expected.isValid():
+            return "No valid expected output registered for the test."
+        unmatched = [f.geometry().asPoint() for f in output.getFeatures()]
+        missing = []
+        for feat in expected.getFeatures():
+            point = feat.geometry().asPoint()
+            idx = next(
+                (i for i, p in enumerate(unmatched) if p.distance(point) <= distTol),
+                None,
+            )
+            if idx is None:
+                missing.append(point)
+            else:
+                unmatched.pop(idx)
+        if not missing and not unmatched:
+            return ""
+        fmt = lambda pts: ", ".join("({0:.4f} {1:.4f})".format(p.x(), p.y()) for p in pts)
+        return "Missing points: [{0}]. Exceeding points: [{1}].".format(
+            fmt(missing), fmt(unmatched)
+        )
+
     def test_identifydangles(self):
-        self.assertEqual(self.testAlg("dsgtools:identifydangles"), "")
+        # A ordem das pontas não é contrato do identifydangles (sai da iteração de um
+        # set de WKB), e a do esperado, gravado pelo algoritmo anterior à
+        # refatoração 4a563fa3, é outra: mesmo com as 53 pontas certas, só 1 casa
+        # por id.
+        # A comparação por id do testAlg reprova a saída certa, e a aproximada não
+        # serve a ponto (área zero). Compara-se o conjunto de pontos. O campo reason
+        # fica de fora porque o esperado traz o nome antigo da camada
+        # (hid_trecho_drenagem_l).
+        algName = "dsgtools:identifydangles"
+        parameters = self.algorithmParameters(algName)
+        self.assertTrue(parameters)
+        for i, param in enumerate(parameters):
+            context = QgsProcessingContext()
+            context.setProject(QgsProject.instance())
+            output = self.runAlg(algName, param, context=context)
+            if isinstance(output, str):
+                output = context.getMapLayer(output)
+            expected = self.expectedOutput(algName, i + 1)
+            self.assertEqual(
+                self.comparePointLayersAsSets(output, expected),
+                "",
+                "Test #{0} for '{1}' has failed.".format(i + 1, algName),
+            )
+
+    def test_identifydangles_ponta_no_filtro(self):
+        """
+        Na camada de fronteira, a ponta que toca uma feição de filtro está ligada,
+        mesmo com outra feição da entrada ou um segundo filtro no raio. Ponta livre
+        e ponta perto de um filtro sem tocar continuam soltas. Fora da camada de
+        fronteira (só quase-encontro) o resultado não muda.
+        """
+        import math
+
+        lat = -30.0
+        my = 1 / 110852.4  # grau por metro na latitude
+        mx = 1 / (111320.0 * math.cos(math.radians(abs(lat))))  # na longitude
+
+        def layer(name, geomType, wktList):
+            lyr = QgsVectorLayer(
+                "{0}?crs=EPSG:4674".format(geomType), name, "memory"
+            )
+            feats = []
+            for wkt in wktList:
+                feat = QgsFeature(lyr.fields())
+                feat.setGeometry(QgsGeometry.fromWkt(wkt))
+                feats.append(feat)
+            lyr.dataProvider().addFeatures(feats)
+            lyr.updateExtents()
+            return lyr
+
+        def line(*pts):
+            return "LineString ({0})".format(
+                ", ".join("{0:.10f} {1:.10f}".format(x, y) for x, y in pts)
+            )
+
+        drainages, dams, waterBodyLines, waterBodyPolygons = [], [], [], []
+        cases = {}
+
+        def network(x, y):
+            drainages.append(line((x - 100 * mx, y), (x, y)))
+            drainages.append(line((x, y), (x + 100 * mx, y)))
+
+        # ponta na barragem; trecho de 3 m, a rede da outra ponta fica no raio
+        x, y = -51.00, lat
+        network(x, y)
+        drainages.append(line((x, y), (x, y + 3 * my)))
+        dams.append(line((x - 50 * mx, y + 3 * my), (x + 50 * mx, y + 3 * my)))
+        cases["toca filtro, entrada no raio"] = ((x, y + 3 * my), False)
+        # ponta na barragem; delimitador de massa d'água a 5 m, sem tocar
+        x, y = -51.10, lat
+        network(x, y)
+        drainages.append(line((x, y), (x, y + 50 * my)))
+        dams.append(line((x - 50 * mx, y + 50 * my), (x + 50 * mx, y + 50 * my)))
+        waterBodyLines.append(
+            line((x - 50 * mx, y + 55 * my), (x + 50 * mx, y + 55 * my))
+        )
+        cases["toca um filtro, segundo filtro no raio"] = ((x, y + 50 * my), False)
+        # ponta na fronteira do polígono de filtro; outra drenagem a 5 m
+        x, y = -51.25, lat
+        network(x, y)
+        drainages.append(line((x, y), (x, y + 50 * my)))
+        drainages.append(line((x + 5 * mx, y + 30 * my), (x + 5 * mx, y + 49 * my)))
+        y0 = y + 50 * my
+        waterBodyPolygons.append(
+            "Polygon (({0:.10f} {1:.10f}, {2:.10f} {1:.10f}, {2:.10f} {3:.10f}, "
+            "{0:.10f} {3:.10f}, {0:.10f} {1:.10f}))".format(
+                x - 0.0005, y0, x + 0.0005, y0 + 0.001
+            )
+        )
+        cases["toca fronteira do polígono, entrada no raio"] = ((x, y0), False)
+        # ponta livre
+        x, y = -51.15, lat
+        network(x, y)
+        drainages.append(line((x, y), (x, y + 50 * my)))
+        cases["ponta livre"] = ((x, y + 50 * my), True)
+        # ponta a 5 m da barragem, sem tocar
+        x, y = -51.20, lat
+        network(x, y)
+        drainages.append(line((x, y), (x, y + 50 * my)))
+        dams.append(line((x - 50 * mx, y + 55 * my), (x + 50 * mx, y + 55 * my)))
+        cases["ponta a 5 m do filtro, sem tocar"] = ((x, y + 50 * my), True)
+
+        inputLyr = layer("elemnat_trecho_drenagem_l", "LineString", drainages)
+        lineFilters = [
+            layer("infra_barragem_l", "LineString", dams),
+            layer("delimitador_massa_dagua_l", "LineString", waterBodyLines),
+        ]
+        polygonFilters = [
+            layer("cobter_massa_dagua_a", "Polygon", waterBodyPolygons)
+        ]
+
+        def flagged(inputIsBoundaryLayer):
+            context = QgsProcessingContext()
+            context.setProject(QgsProject.instance())
+            output = self.runAlg(
+                "dsgtools:identifydangles",
+                {
+                    "INPUT": inputLyr,
+                    "SELECTED": False,
+                    "INPUT_IS_BOUDARY_LAYER": inputIsBoundaryLayer,
+                    "TOLERANCE": 0.0001,
+                    "LINEFILTERLAYERS": lineFilters,
+                    "POLYGONFILTERLAYERS": polygonFilters,
+                    "IGNORE_DANGLES_ON_UNSEGMENTED_LINES": False,
+                    "FLAGS": "memory:",
+                },
+                context=context,
+            )
+            if isinstance(output, str):
+                output = context.getMapLayer(output)
+            points = [f.geometry().asPoint() for f in output.getFeatures()]
+            return {
+                name: any(
+                    abs(p.x() - cx) < 1e-9 and abs(p.y() - cy) < 1e-9
+                    for p in points
+                )
+                for name, ((cx, cy), _) in cases.items()
+            }
+
+        self.assertEqual(
+            flagged(True), {name: isDangle for name, (_, isDangle) in cases.items()}
+        )
+        # sem camada de fronteira o algoritmo aponta quase-encontro, e o
+        # comportamento não mudou: entrada ou segundo filtro no raio sem tocar
+        # ainda apontam a ponta; a ponta livre, longe de tudo, não.
+        self.assertEqual(
+            flagged(False),
+            {
+                "toca filtro, entrada no raio": True,
+                "toca um filtro, segundo filtro no raio": True,
+                "toca fronteira do polígono, entrada no raio": True,
+                "ponta livre": False,
+                "ponta a 5 m do filtro, sem tocar": True,
+            },
+        )
+
+    def test_identifydangles_ponta_ligada_a_entrada(self):
+        """
+        Na camada de fronteira, a ponta que toca outra feição da entrada, inclusive no
+        interior dela, está ligada, mesmo com um filtro no raio: o ramal curto que sai
+        do meio da ferrovia e acaba na via (filtro) não é solto. Ponta livre e ponta a
+        5 m do filtro, sem tocar nada, continuam soltas. Fora da camada de fronteira o
+        resultado não muda. Cenário do Orto 2.5, com IGNORE_DANGLES_ON_UNSEGMENTED_LINES
+        ligado como o identifysmallfirstorderdangles o chama.
+        """
+        my = 1 / 110852.4  # grau por metro na latitude
+        y, branch = -30.02, 3e-05  # ramal de cerca de 3,3 m
+
+        def layer(name, lines):
+            lyr = QgsVectorLayer("LineString?crs=EPSG:4674", name, "memory")
+            feats = []
+            for pts in lines:
+                feat = QgsFeature(lyr.fields())
+                feat.setGeometry(
+                    QgsGeometry.fromWkt(
+                        "LineString ({0})".format(
+                            ", ".join("{0:.10f} {1:.10f}".format(px, py) for px, py in pts)
+                        )
+                    )
+                )
+                feats.append(feat)
+            lyr.dataProvider().addFeatures(feats)
+            lyr.updateExtents()
+            return lyr
+
+        railways = layer(
+            "infra_ferrovia_l",
+            [
+                # principal partida em x=-51.23, onde o F4 sai de um ponto que é
+                # extremidade de três linhas
+                ((-51.24, y), (-51.23, y)),
+                ((-51.23, y), (-51.21, y)),
+                ((-51.238, y), (-51.238, y + branch)),  # F1, ponta livre
+                ((-51.225, y), (-51.225, y + branch)),  # F2, acaba na via R1
+                ((-51.23, y), (-51.23, y + branch)),  # F4, acaba na via R3
+                ((-51.22, y), (-51.22, y + branch)),  # F5, acaba a 5 m da via R5
+            ],
+        )
+        roads = layer(
+            "infra_via_deslocamento_l",
+            [
+                ((-51.225, y + branch), (-51.225, -30.005)),  # R1
+                ((-51.23, y + branch), (-51.23, -30.005)),  # R3
+                ((-51.22, y + branch + 5 * my), (-51.22, -30.005)),  # R5
+            ],
+        )
+        cases = {
+            "F1 ponta livre": (-51.238, y + branch),
+            "F2 ponta no interior da principal, via a 3,3 m": (-51.225, y),
+            "F2 ponta na via": (-51.225, y + branch),
+            "F4 ponta no vértice partilhado": (-51.23, y),
+            "F4 ponta na via": (-51.23, y + branch),
+            "F5 ponta a 5 m da via, sem tocar": (-51.22, y + branch),
+            "F5 ponta no interior da principal, via a 8,3 m": (-51.22, y),
+        }
+
+        def run(algName, parameters):
+            context = QgsProcessingContext()
+            context.setProject(QgsProject.instance())
+            output = self.runAlg(
+                algName, dict(parameters, FLAGS="memory:"), context=context
+            )
+            return context.getMapLayer(output) if isinstance(output, str) else output
+
+        def flagged(inputIsBoundaryLayer):
+            output = run(
+                "dsgtools:identifydangles",
+                {
+                    "INPUT": railways,
+                    "SELECTED": False,
+                    "INPUT_IS_BOUDARY_LAYER": inputIsBoundaryLayer,
+                    "TOLERANCE": 0.0001,
+                    "LINEFILTERLAYERS": [roads],
+                    "POLYGONFILTERLAYERS": [],
+                    "IGNORE_DANGLES_ON_UNSEGMENTED_LINES": True,
+                },
+            )
+            points = [f.geometry().asPoint() for f in output.getFeatures()]
+            return {
+                name: any(
+                    abs(p.x() - cx) < 1e-9 and abs(p.y() - cy) < 1e-9
+                    for p in points
+                )
+                for name, (cx, cy) in cases.items()
+            }
+
+        self.assertEqual(
+            flagged(True),
+            {
+                "F1 ponta livre": True,
+                "F2 ponta no interior da principal, via a 3,3 m": False,
+                "F2 ponta na via": False,
+                "F4 ponta no vértice partilhado": False,
+                "F4 ponta na via": False,
+                "F5 ponta a 5 m da via, sem tocar": True,
+                "F5 ponta no interior da principal, via a 8,3 m": False,
+            },
+        )
+        # sem camada de fronteira o algoritmo aponta quase-encontro, e o
+        # comportamento não mudou: a via no raio aponta a ponta, toque ela ou não.
+        self.assertEqual(
+            flagged(False),
+            {
+                "F1 ponta livre": True,
+                "F2 ponta no interior da principal, via a 3,3 m": True,
+                "F2 ponta na via": True,
+                "F4 ponta no vértice partilhado": False,
+                "F4 ponta na via": True,
+                "F5 ponta a 5 m da via, sem tocar": True,
+                "F5 ponta no interior da principal, via a 8,3 m": True,
+            },
+        )
+        # o caminho de produção: o ramal ligado à rede e à via não é ponta solta
+        # pequena; o de ponta livre e o que para a 5 m da via continuam.
+        output = run(
+            "dsgtools:identifysmallfirstorderdangles",
+            {
+                "INPUT": railways,
+                "SELECTED": False,
+                "MIN_LENGTH": 5e-05,
+                "SEARCH_RADIUS": 0.0001,
+                "LINEFILTERLAYERS": [roads],
+                "POLYGONFILTERLAYERS": [],
+                "GEOGRAPHIC_BOUNDARY": None,
+            },
+        )
+        self.assertEqual(
+            sorted(
+                round(f.geometry().vertexAt(0).x(), 4) for f in output.getFeatures()
+            ),
+            [-51.238, -51.22],
+        )
 
     def test_identifyunsharedvertexonintersectionsalgorithm(self):
         self.assertEqual(

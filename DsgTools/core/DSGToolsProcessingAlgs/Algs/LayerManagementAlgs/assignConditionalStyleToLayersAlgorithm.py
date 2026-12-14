@@ -34,6 +34,8 @@ from qgis.core import (
 )
 import json, os
 
+from DsgTools.core.Utils.layerIdentity import layerTableName
+
 
 class AssignConditionalStyleToLayersAlgorithm(QgsProcessingAlgorithm):
 
@@ -108,10 +110,10 @@ class AssignConditionalStyleToLayersAlgorithm(QgsProcessingAlgorithm):
 
             feedback.setProgress(current * progressStep)
 
-            if not (lyr.dataProvider().uri().table() in layerNames):
+            if not (layerTableName(lyr) in layerNames):
                 continue
 
-            layerIdx = layerNames.index(lyr.dataProvider().uri().table())
+            layerIdx = layerNames.index(layerTableName(lyr))
 
             conditionalStyles = inputJSONData[layerIdx]["estilos"]
             if not conditionalStyles:

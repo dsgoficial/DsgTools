@@ -4,6 +4,7 @@ from qgis.PyQt import QtCore
 from qgis.PyQt.QtCore import QCoreApplication
 from DsgTools.Modules.qgis.factories.actionsFactory import ActionsFactory
 from qgis.core import Qgis
+from DsgTools.core.Utils.layerIdentity import layerTableName
 
 
 class QgisCtrl:
@@ -17,17 +18,9 @@ class QgisCtrl:
         for l in core.QgsProject.instance().mapLayers().values():
             if not (l.type() == core.QgsMapLayer.LayerType.VectorLayer):
                 continue
-            layerName = None
-            if l.providerType() == "postgres":
-                layerName = l.dataProvider().uri().table()
-            elif l.providerType() == "ogr":
-                layerName = (
-                    l.dataProvider().uri().uri().split("|")[-1].split("=")[-1][1:-1]
-                )
-                if layerName == "":
-                    layerName = l.name()
-            else:
-                layerName = l.name()
+            # PostGIS, SAP 3.0 versioned (dsgversioning) and ogr: the table
+            # (layerIdentity); other providers: the layer name.
+            layerName = layerTableName(l) or l.name()
             if not layerName:
                 continue
             layerNames.append(layerName)
@@ -38,17 +31,9 @@ class QgisCtrl:
         for l in layers:
             if not (l.type() == core.QgsMapLayer.LayerType.VectorLayer):
                 continue
-            layerName = None
-            if l.providerType() == "postgres":
-                layerName = l.dataProvider().uri().table()
-            elif l.providerType() == "ogr":
-                layerName = (
-                    l.dataProvider().uri().uri().split("|")[-1].split("=")[-1][1:-1]
-                )
-                if layerName == "":
-                    layerName = l.name()
-            else:
-                layerName = l.name()
+            # PostGIS, SAP 3.0 versioned (dsgversioning) and ogr: the table
+            # (layerIdentity); other providers: the layer name.
+            layerName = layerTableName(l) or l.name()
             if not layerName:
                 continue
             layerNames.append(layerName)
@@ -66,17 +51,9 @@ class QgisCtrl:
         for l in core.QgsProject.instance().mapLayers().values():
             if not (l.type() == core.QgsMapLayer.LayerType.VectorLayer):
                 continue
-            layerName = None
-            if l.providerType() == "postgres":
-                layerName = l.dataProvider().uri().table()
-            elif l.providerType() == "ogr":
-                layerName = (
-                    l.dataProvider().uri().uri().split("|")[-1].split("=")[-1][1:-1]
-                )
-                if layerName == "":
-                    layerName = l.name()
-            else:
-                layerName = l.name()
+            # PostGIS, SAP 3.0 versioned (dsgversioning) and ogr: the table
+            # (layerIdentity); other providers: the layer name.
+            layerName = layerTableName(l) or l.name()
             if not layerName or layerName != name:
                 continue
             layers.append(l)

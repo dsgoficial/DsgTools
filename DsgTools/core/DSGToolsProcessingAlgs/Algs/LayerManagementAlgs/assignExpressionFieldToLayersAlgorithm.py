@@ -34,6 +34,8 @@ from qgis.core import (
 )
 import json, os
 
+from DsgTools.core.Utils.layerIdentity import layerTableName
+
 
 class AssignExpressionFieldToLayersAlgorithm(QgsProcessingAlgorithm):
 
@@ -108,10 +110,10 @@ class AssignExpressionFieldToLayersAlgorithm(QgsProcessingAlgorithm):
 
             feedback.setProgress(current * progressStep)
 
-            if not (lyr.dataProvider().uri().table() in layerNames):
+            if not (layerTableName(lyr) in layerNames):
                 continue
 
-            layerIdx = layerNames.index(lyr.dataProvider().uri().table())
+            layerIdx = layerNames.index(layerTableName(lyr))
 
             for field in inputJSONData[layerIdx]["atributos"]:
                 if lyr.fields().indexOf(field["nome"]) < 0 or not field["valor"]:

@@ -24,6 +24,7 @@ import concurrent.futures
 import os
 
 from DsgTools.core.DSGToolsProcessingAlgs.algRunner import AlgRunner
+from DsgTools.core.GeometricTools.geometryHandler import SEARCH_RADIUS_SEGMENTS
 from DsgTools.core.GeometricTools.layerHandler import LayerHandler
 from qgis.PyQt.QtCore import QCoreApplication
 from qgis.core import (
@@ -166,13 +167,13 @@ class IdentifyPolygonUndershootsAlgorithm(ValidationAlgorithm):
 
         def evaluate(feat):
             geom = feat.geometry()
-            geomBuffer = geom.buffer(searchRadius, -1)
+            geomBuffer = geom.buffer(searchRadius, SEARCH_RADIUS_SEGMENTS)
             bbox = geomBuffer.boundingBox()
             for boundFeat in referenceSegmentsLyr.getFeatures(bbox):
                 if feedback.isCanceled():
                     return None
                 boundGeom = boundFeat.geometry()
-                buffer = boundGeom.buffer(searchRadius, -1)
+                buffer = boundGeom.buffer(searchRadius, SEARCH_RADIUS_SEGMENTS)
                 if not geom.intersects(buffer):
                     continue
                 if geom.distance(boundGeom) > 10**-9:

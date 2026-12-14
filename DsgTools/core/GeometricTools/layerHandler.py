@@ -50,6 +50,7 @@ from qgis.core import (
     QgsProcessingUtils,
     QgsProject,
     QgsSpatialIndex,
+    QgsUnitTypes,
     QgsVectorLayer,
     QgsVectorLayerUtils,
     QgsWkbTypes,
@@ -61,6 +62,7 @@ from qgis.PyQt.QtCore import QMetaType, QObject
 
 from .featureHandler import FeatureHandler
 from .geometryHandler import (
+    SEARCH_RADIUS_SEGMENTS,
     GeometryHandler,
     find_nan_or_inf_vertex_neighbor,
     make_valid,
@@ -68,6 +70,12 @@ from .geometryHandler import (
 
 
 class LayerHandler(QObject):
+    # A polygon part made by splitting an invalid geometry in the fix is flagged
+    # when its area is below this value (square meters, see fixedPartAreaM2): too
+    # small to be a feature at any mapping scale (1 m is the planimetric accuracy
+    # of the 1:2,000 scale), so it is most likely a sliver left by the fix.
+    FIXED_PART_MIN_AREA_M2 = 1.0
+
     def __init__(self, iface=None, parent=None):
         super(LayerHandler, self).__init__()
         self.parent = parent
@@ -1045,15 +1053,17 @@ class LayerHandler(QObject):
             if feedback is not None and feedback.isCanceled():
                 break
             if id not in deleteSet:
-                buffer = feat.geometry().buffer(searchRadius, -1)
+                buffer = feat.geometry().buffer(searchRadius, SEARCH_RADIUS_SEGMENTS)
                 bufferBB = buffer.boundingBox()
                 # gets candidates from spatial index
                 candidateIds = spatialIdx.intersects(bufferBB)
                 for fid in candidateIds:
+                    # o teste é contra o candidato: só descarta a ponta que está no
+                    # raio, não toda a que cai na caixa envolvente
                     if (
                         fid != id
                         and fid not in deleteSet
-                        and buffer.intersects(feat.geometry())
+                        and buffer.intersects(idDict[fid].geometry())
                     ):
                         deleteSet.add(fid)
             if feedback is not None:
@@ -1386,31 +1396,61 @@ class LayerHandler(QObject):
             multiStepFeedback.setCurrentStep(0)
             multiStepFeedback.pushInfo(self.tr("Submitting tasks to thread..."))
 
+        if fixInput and not inputLyr.isEditable():
+            # changeGeometry is silently ignored on a layer that is not in edit
+            # mode, which would keep the invalid original next to its new parts
+            inputLyr.startEditing()
+
         def evaluate(feat):
             _newFeatSet = set()
             _deleteSet = set()
+            _changeGeomDict = dict()
             geom = feat.geometry()
             id = feat.id()
             flagDict = self.checkGeomIsValid(
                 geom, parameterDict, ignoreClosed, feedback
             )
             if not fixInput:
-                return flagDict, _newFeatSet, _deleteSet, feat
-            flagDict = dict()
+                return flagDict, _newFeatSet, _deleteSet, _changeGeomDict, feat
+            # the layer is changed only in the calling thread (below): its edit
+            # buffer is not thread safe
             outputGeomList = self.fixGeometryFromInput(
-                inputLyr, parameterDict, geometryType, _newFeatSet, feat, geom, id
+                inputLyr,
+                parameterDict,
+                geometryType,
+                _newFeatSet,
+                feat,
+                geom,
+                id,
+                changeGeomDict=_changeGeomDict,
             )
-            for g in outputGeomList:
-                flagDict.update(
-                    self.checkGeomIsValid(g, parameterDict, ignoreClosed, feedback)
-                )
+            if outputGeomList:
+                # the geometry was changed: flag only what is still invalid.
+                # When nothing changed, the original flags are kept.
+                flagDict = dict()
+                for idx, g in enumerate(outputGeomList):
+                    partFlagDict = self.checkGeomIsValid(
+                        g, parameterDict, ignoreClosed, feedback
+                    )
+                    if idx > 0:
+                        # the new feature has no id until the layer is saved:
+                        # the flag keeps the id of the source feature
+                        for partFlag in partFlagDict.values():
+                            partFlag["reason"] += self.tr(
+                                "(on a new feature created from this one by the fix)\n"
+                            )
+                    flagDict.update(partFlagDict)
+                if len(outputGeomList) > 1:
+                    self.flagSplitFixedGeometry(
+                        flagDict, outputGeomList, geometryType, inputLyr.crs()
+                    )
             if geom.constGet() is None:
                 _deleteSet.add(id)
-                return flagDict, _newFeatSet, _deleteSet, feat
+                return flagDict, _newFeatSet, _deleteSet, _changeGeomDict, feat
             isValid, reason = geom.constGet().isValid()
             if "Too few points in geometry component" in reason:
                 _deleteSet.add(id)
-            return flagDict, _newFeatSet, _deleteSet, feat
+            return flagDict, _newFeatSet, _deleteSet, _changeGeomDict, feat
 
         for current, feat in enumerate(iterator):
             if feedback is not None and feedback.isCanceled():
@@ -1430,7 +1470,9 @@ class LayerHandler(QObject):
         for current, future in enumerate(concurrent.futures.as_completed(futures)):
             if feedback is not None and feedback.isCanceled():
                 break
-            output, _newFeatSet, _deleteSet, feat = future.result()
+            output, _newFeatSet, _deleteSet, _changeGeomDict, feat = future.result()
+            for changedId, changedGeom in _changeGeomDict.items():
+                inputLyr.changeGeometry(changedId, changedGeom)
             if output:
                 featIdText = (
                     f"{feat.id()}"
@@ -1451,6 +1493,73 @@ class LayerHandler(QObject):
             if feedback is not None:
                 feedback.setProgress(stepSize * current)
         return flagDict, newFeatSet, deleteFeatSet
+
+    def flagSplitFixedGeometry(self, flagDict, outputGeomList, geometryType, crs):
+        """
+        Flags a feature whose fixed geometry was split into more than one
+        feature (one flag, on the part that keeps the feature) and, for
+        polygons, each of those parts with area below FIXED_PART_MIN_AREA_M2.
+        """
+
+        def addFlag(geom, reason):
+            flagGeom = geom.pointOnSurface()
+            if flagGeom.isNull() or flagGeom.isEmpty():
+                flagGeom = QgsGeometry.fromPointXY(next(geom.vertices()).toQgsPointXY())
+            point = flagGeom.asPoint()
+            if point in flagDict:
+                flagDict[point]["reason"] += reason
+            else:
+                flagDict[point] = {"geom": flagGeom, "reason": reason}
+
+        addFlag(
+            outputGeomList[0],
+            self.tr(
+                "The fix split the geometry into {0} features: review the new "
+                "features created from this one.\n"
+            ).format(len(outputGeomList)),
+        )
+        if geometryType != Qgis.GeometryType.Polygon:
+            return
+        for g in outputGeomList:
+            area = self.fixedPartAreaM2(g, crs)
+            if area < self.FIXED_PART_MIN_AREA_M2:
+                addFlag(
+                    g,
+                    self.tr(
+                        "Part made by the fix has area {0:.3f} m2, below the "
+                        "minimum of {1} m2.\n"
+                    ).format(area, self.FIXED_PART_MIN_AREA_M2),
+                )
+
+    @staticmethod
+    def fixedPartAreaM2(geom, crs):
+        """
+        Area of geom in square meters. A sliver left by the fix can be a few
+        meters wide and kilometers long: the ellipsoidal area is ill
+        conditioned for it (3.3 m2 for a 0.12 m2 part measured in UTM), so a
+        projected crs is measured on its own plane and a geographic one on a
+        Lambert azimuthal equal-area plane centered on the part.
+        """
+        if not crs.isGeographic():
+            factor = QgsUnitTypes.fromUnitToUnitFactor(
+                crs.mapUnits(), Qgis.DistanceUnit.Meters
+            )
+            return geom.area() * factor * factor
+        center = geom.centroid()
+        if center.isNull() or center.isEmpty():
+            center = QgsGeometry.fromPointXY(next(geom.vertices()).toQgsPointXY())
+        center = center.asPoint()
+        equalArea = QgsCoordinateReferenceSystem.fromProj(
+            f"+proj=laea +lat_0={center.y()} +lon_0={center.x()} "
+            "+ellps=GRS80 +units=m +no_defs"
+        )
+        projected = QgsGeometry(geom)
+        projected.transform(
+            QgsCoordinateTransform(
+                crs, equalArea, QgsProject.instance().transformContext()
+            )
+        )
+        return projected.area()
 
     def checkGeomIsValid(self, geom, parameterDict, ignoreClosed, feedback=None):
         flagDict = dict()
@@ -1477,8 +1586,23 @@ class LayerHandler(QObject):
         return flagDict
 
     def fixGeometryFromInput(
-        self, inputLyr, parameterDict, geometryType, newFeatSet, feat, geom, id
+        self,
+        inputLyr,
+        parameterDict,
+        geometryType,
+        newFeatSet,
+        feat,
+        geom,
+        id,
+        changeGeomDict=None,
     ):
+        """
+        Fixes geom with make_valid. The first output part replaces the
+        feature's geometry (or goes to changeGeomDict[id], when given, to be
+        applied later by the caller); the other parts become new features in
+        newFeatSet. Returns the list of output geometries, or [] when the fix
+        does not change the geometry.
+        """
         originalGeometry = QgsGeometry(geom)
         geom.removeDuplicateNodes(useZValues=parameterDict["hasZValues"])
         fixedGeom = make_valid(geom)
@@ -1496,7 +1620,10 @@ class LayerHandler(QObject):
             )
         ):
             if idx == 0:
-                inputLyr.changeGeometry(id, newGeom)
+                if changeGeomDict is None:
+                    inputLyr.changeGeometry(id, newGeom)
+                else:
+                    changeGeomDict[id] = newGeom
             else:
                 newFeat = QgsVectorLayerUtils.createFeature(inputLyr, newGeom, attrMap)
                 newFeatSet.add(newFeat)
@@ -1694,9 +1821,19 @@ class LayerHandler(QObject):
             if not onlySelected
             else QgsProcessingFeatureSourceDefinition(inputLyr.id(), True)
         )
-        incrementedLayer = algRunner.runAddAutoIncrementalField(
-            usedInput, context, feedback=multiStepFeedback
-        )
+        if inputLyr.fields().indexOf("featid") < 0:
+            incrementedLayer = algRunner.runAddAutoIncrementalField(
+                usedInput, context, feedback=multiStepFeedback
+            )
+        elif not onlySelected:
+            # The input already carries featid (e.g. a unified layer, where
+            # featid + layer identify the original feature). Recreating it fails
+            # on QGIS >= 3.44 and, before that, the original values were kept.
+            incrementedLayer = inputLyr
+        else:
+            incrementedLayer = algRunner.runSaveSelectedFeatures(
+                inputLyr, context, feedback=multiStepFeedback
+            )
         multiStepFeedback.setCurrentStep(1)
         multiStepFeedback.pushInfo(self.tr("Building auxiliar search structures"))
         edgeSpatialIdx, edgeIdDict = self.buildEdgesAuxStructure(
@@ -1805,7 +1942,7 @@ class LayerHandler(QObject):
             if multiStepFeedback.isCanceled():
                 break
             pointGeom = pointFeat.geometry()
-            buffer = pointGeom.buffer(searchRadius, -1)
+            buffer = pointGeom.buffer(searchRadius, SEARCH_RADIUS_SEGMENTS)
             bufferBB = buffer.boundingBox()
             featId = pointFeat["featid"]
             # pointWkt is used as a key because it is unique and hashable
@@ -2231,16 +2368,24 @@ class LayerHandler(QObject):
 
         return mergedLayer
 
-    def reprojectLayer(self, layer, targetEpsg, output=None):
+    def reprojectLayer(
+        self, layer, targetEpsg, output=None, context=None, feedback=None
+    ):
         """
         Reprojects layer's CRS.
         :param : (QgsVectorLayer) layer to be reprojected.
         :param targetCrs: (QgsCoordinateReferenceSystem) CRS object for the
                           output layer.
         :param output: (QgsVectorLayer) layer accomodate reprojected layer.
+        :param context: (QgsProcessingContext) context that can resolve the
+                        input layer (required for temporary layers that are
+                        not in the project, e.g. a filtered output).
+        :param feedback: (QgsFeedback) QGIS progress tracking component.
         :return: (QgsVectorLayer) reprojected layer
         """
-        return AlgRunner().runReprojectLayer(layer, targetEpsg, output)
+        return AlgRunner().runReprojectLayer(
+            layer, targetEpsg, output, context=context, feedback=feedback
+        )
 
     def getMergedLayer(
         self,
@@ -3340,7 +3485,7 @@ class LayerHandler(QObject):
             featBB = geom.boundingBox()
             for vertexFeat in vertexLyr.getFeatures(featBB):
                 vertexGeom = vertexFeat.geometry()
-                vertexBuffer = vertexGeom.buffer(searchRadius, -1)
+                vertexBuffer = vertexGeom.buffer(searchRadius, SEARCH_RADIUS_SEGMENTS)
                 if not vertexBuffer.intersects(geom):
                     continue
                 vertexSet.add(vertexGeom)

@@ -42,6 +42,8 @@ from qgis.core import (
 )
 import json, os
 
+from DsgTools.core.Utils.layerIdentity import layerTableName
+
 
 class AssignAliasesToLayersAlgorithm(QgsProcessingAlgorithm):
     INPUT_LAYERS = "INPUT_LAYERS"
@@ -115,10 +117,10 @@ class AssignAliasesToLayersAlgorithm(QgsProcessingAlgorithm):
 
             feedback.setProgress(current * progressStep)
 
-            if not (lyr.dataProvider().uri().table() in layerNames):
+            if not (layerTableName(lyr) in layerNames):
                 continue
 
-            layerIdx = layerNames.index(lyr.dataProvider().uri().table())
+            layerIdx = layerNames.index(layerTableName(lyr))
 
             layerAlias = inputJSONData[layerIdx]["camadaApelido"]
             if layerAlias:

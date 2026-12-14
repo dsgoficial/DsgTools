@@ -42,6 +42,8 @@ from operator import itemgetter
 from collections import defaultdict
 import fnmatch
 
+from DsgTools.core.Utils.layerIdentity import hasSchemaTable, layerQualifiedName
+
 
 class AssignFormatRulesToLayersAlgorithm(QgsProcessingAlgorithm):
     INPUT_LAYERS = "INPUT_LAYERS"
@@ -84,9 +86,9 @@ class AssignFormatRulesToLayersAlgorithm(QgsProcessingAlgorithm):
         Here is where the processing itself takes place.
         """
         inputLyrList = self.parameterAsLayerList(parameters, self.INPUT_LAYERS, context)
-        inputLyrList = [
-            lyr for lyr in inputLyrList if lyr.dataProvider().name() == "postgres"
-        ]
+        # PostGIS, SAP 3.0 versioned layers (dsgversioning) and ogr: the rules
+        # are keyed by schema.table (layerIdentity).
+        inputLyrList = [lyr for lyr in inputLyrList if hasSchemaTable(lyr)]
         if not inputLyrList:
             return {}
 
@@ -100,8 +102,7 @@ class AssignFormatRulesToLayersAlgorithm(QgsProcessingAlgorithm):
         listSize = len(inputLyrList)
         stepSize = 100 / listSize if listSize else 0
         inputLyrNamesWithSchemaList = [
-            f"{lyr.dataProvider().uri().schema()}.{lyr.dataProvider().uri().table()}"
-            for lyr in inputLyrList
+            layerQualifiedName(lyr) for lyr in inputLyrList
         ]
         self.ruleDict = self.buildRuleDict(inputData, inputLyrNamesWithSchemaList)
 
@@ -182,7 +183,7 @@ class AssignFormatRulesToLayersAlgorithm(QgsProcessingAlgorithm):
         return outputSet
 
     def addRuleToLayer(self, lyr, feedback=None):
-        key = f"{lyr.dataProvider().uri().schema()}.{lyr.dataProvider().uri().table()}"
+        key = layerQualifiedName(lyr)
         for field in lyr.fields():
             if feedback is not None and feedback.isCanceled():
                 break
@@ -218,7 +219,7 @@ class AssignFormatRulesToLayersAlgorithm(QgsProcessingAlgorithm):
 
     def createRuleVirtualField(self, lyr):
         expressionString = """CASE\n"""
-        key = f"{lyr.dataProvider().uri().schema()}.{lyr.dataProvider().uri().table()}"
+        key = layerQualifiedName(lyr)
         fieldNameList = [field.name() for field in lyr.fields()]
         ruleList = []
         for fieldName, dataList in self.ruleDict[key].items():

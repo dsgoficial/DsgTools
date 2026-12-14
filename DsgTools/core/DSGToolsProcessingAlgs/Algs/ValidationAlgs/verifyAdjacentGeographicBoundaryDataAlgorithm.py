@@ -22,6 +22,7 @@
 
 from collections import defaultdict
 from DsgTools.core.DSGToolsProcessingAlgs.algRunner import AlgRunner
+from DsgTools.core.GeometricTools.geometryHandler import SEARCH_RADIUS_SEGMENTS
 from qgis.PyQt.QtCore import QCoreApplication, QMetaType
 from qgis import core
 from qgis.core import (
@@ -391,7 +392,9 @@ class VerifyAdjacentGeographicBoundaryDataAlgorithm(ValidationAlgorithm):
                 continue
             featLineInsideFrame = dictLineInsideFrame[bboxLineDict][0]
             geomLineInsideFrame = featLineInsideFrame.geometry()
-            buffLineInsideFrame = geomLineInsideFrame.buffer(distSearch, -1)
+            buffLineInsideFrame = geomLineInsideFrame.buffer(
+                distSearch, SEARCH_RADIUS_SEGMENTS
+            )
             listLineBuffFrame.append(buffLineInsideFrame)
 
             feed.setProgress(current * stepSizeLineInside)

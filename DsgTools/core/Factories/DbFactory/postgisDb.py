@@ -22,7 +22,6 @@
 """
 
 from qgis.core import Qgis
-from qgis.PyQt.QtCore import QSettings
 from qgis.core import (
     Qgis,
     QgsMessageLog,
@@ -356,49 +355,70 @@ class PostgisDb(AbstractDb):
         """
         Stores a connection into QSettings
         """
-        (host, port, user, password) = self.getServerConfiguration(server)
+        # the connection points to the server credential by authcfg and never
+        # receives a password (CDCiber 4.2)
+        from DsgTools.core.Utils import credentialStore
+
         database = self.db.databaseName()
         connection = server + "_" + database
-        settings = QSettings()
-        if not settings.contains("PostgreSQL/connections/" + connection + "/database"):
-            settings.beginGroup("PostgreSQL/connections/" + connection)
-            settings.setValue("database", database)
-            settings.setValue("host", host)
-            settings.setValue("port", port)
-            settings.setValue("username", user)
-            settings.setValue("password", password)
-            settings.endGroup()
-            return True
-        return False
+        return credentialStore.saveConnectionFromServer(connection, server, database)
 
     def getConnectionFromQSettings(self, conName):
         """
-        Gets a connection from QSettings
+        Gets a connection from QSettings (password from authcfg; a legacy
+        clear text password is still read and migrated)
         conName: connection name stored
         """
-        settings = QSettings()
-        settings.beginGroup("PostgreSQL/connections/" + conName)
-        host = settings.value("host")
-        port = settings.value("port")
-        database = settings.value("database")
-        user = settings.value("username")
-        password = settings.value("password")
-        settings.endGroup()
-        return (host, port, database, user, password)
+        from DsgTools.core.Utils import credentialStore
+
+        return credentialStore.readConnection(conName)
 
     def getServerConfiguration(self, name):
         """
-        Gets a server configuration from QSettings
+        Gets a server configuration from QSettings (password from authcfg; a
+        legacy clear text password is still read and migrated)
         name: server name
         """
-        settings = QSettings()
-        settings.beginGroup("PostgreSQL/servers/" + name)
-        host = settings.value("host")
-        port = settings.value("port")
-        user = settings.value("username")
-        password = settings.value("password")
-        settings.endGroup()
-        return (host, port, user, password)
+        from DsgTools.core.Utils import credentialStore
+
+        return credentialStore.readServer(name)
+
+    def getAuthConfigId(self):
+        """
+        authcfg that holds exactly the credential of this connection, or ""
+        when there is none (e.g. a temporary user passed straight to connect).
+        Never creates an authcfg nor asks for the master password, so layer
+        URIs can carry authcfg instead of the password (CDCiber 4.2)
+        """
+        from DsgTools.core.Utils import credentialStore
+
+        return credentialStore.authcfgForCredentials(
+            self.db.hostName(),
+            self.db.port(),
+            self.db.userName(),
+            self.db.password(),
+        )
+
+    def _setUriConnection(self, uri, host, port, database, user, password):
+        """
+        Liga a URI ao banco pelo authcfg quando a credencial da conexão está
+        guardada nele; só sem authcfg (usuário temporário do SAP) a senha vai
+        na URI, como no carregador de camadas (CDCiber 4.2). Quem serializa a
+        URI deve usar uri(False), que não reexpande o authcfg em senha.
+        """
+        authcfg = self.getAuthConfigId()
+        if authcfg:
+            uri.setConnection(
+                str(host),
+                str(port),
+                str(database),
+                str(user),
+                "",
+                QgsDataSourceUri.SslMode.SslPrefer,
+                authcfg,
+            )
+        else:
+            uri.setConnection(str(host), str(port), str(database), str(user), str(password))
 
     @ensure_connected
     def getStructureDict(self):
@@ -672,11 +692,12 @@ class PostgisDb(AbstractDb):
         uuid = str(uuid4()).replace("-", "_")
         role += "_" + uuid
 
-        sql = self.gen.createRole(role, roleDict)
-        split = sql.split(";")
+        # Um comando por item: partir o texto por ";" quebrava o comando no
+        # meio de um nome com ";" e o resto virava SQL (CDCiber 4.1).
+        split = self.gen.createRoleStatements(role, roleDict)
 
         if permissionManager:
-            self._execute(sql)
+            self._execute(self.gen.createRole(role, roleDict))
             return role
 
         # try to revoke the permissions
@@ -703,8 +724,8 @@ class PostgisDb(AbstractDb):
         Deletes a role from 'this' database
         role: role name
         """
-        sql = self.gen.dropRole(role)
-        split = sql.split("#")
+        # O gerador devolve a lista de comandos (antes, um texto partido por "#").
+        split = self.gen.dropRole(role)
 
         for inner in split:
             try:
@@ -953,18 +974,6 @@ class PostgisDb(AbstractDb):
         """
         row = self._fetch_one(self.gen.isSuperUser(self.db.userName()))
         return row[0] if row else False
-
-    def checkTemplateImplementationVersion(self, edgvVersion=None):
-        """
-        Returns True if templateSql version is larger than installed template
-        Works when abstractDb is connected to the template
-        """
-        if not edgvVersion:
-            edgvVersion = self.getDatabaseVersion()
-        templateName = self.getTemplateName(edgvVersion)
-        fileImplementationVersion = self.getImplementationVersionFromFile(edgvVersion)
-        templateImplementationVersion = self.getImplementationVersion()
-        return templateImplementationVersion < fileImplementationVersion
 
     @ensure_connected
     def dropDatabase(self, candidateName, dropTemplate=False):
@@ -1247,7 +1256,7 @@ class PostgisDb(AbstractDb):
             sql = self.gen.loadLayerFromDatabaseUsingInh(table)
 
         uri = QgsDataSourceUri()
-        uri.setConnection(str(host), str(port), str(database), str(user), str(password))
+        self._setUriConnection(uri, host, port, database, user, password)
         id = self.getPrimaryKeyColumn(table)
         uri.setDataSource(schema, layer_name, geomColumn, sql, id)
         uri.disableSelectAtId(True)
@@ -1265,7 +1274,7 @@ class PostgisDb(AbstractDb):
         password = self.db.password()
 
         uri = QgsDataSourceUri()
-        uri.setConnection(str(host), str(port), str(database), str(user), str(password))
+        self._setUriConnection(uri, host, port, database, user, password)
         id = self.getPrimaryKeyColumn("{0}.{1}".format(tableSchema, tableName))
         uri.setDataSource(tableSchema, tableName, geometryColumnm, sql, id)
 
@@ -1720,6 +1729,9 @@ class PostgisDb(AbstractDb):
             try:
                 row = self._fetch_one(sql)
             except Exception:
+                # Sem o rollback a transação fica abortada e todas as tabelas
+                # seguintes falham também, sumindo da lista sem erro visível.
+                self.db.rollback()
                 QgsMessageLog.logMessage(
                     self.tr("Unable to read table {schema}.{table}").format(
                         schema=schema, table=lyr
@@ -2465,8 +2477,10 @@ class PostgisDb(AbstractDb):
         threading=False,
     ):
         tableDictList = self.getParentGeomTables(getDictList=True, showViews=False)
+        # Nome da view escrito em SQL com o escape de identificador: com aspas
+        # fixas, uma aspa no nome fechava o identificador (CDCiber 4.1).
         viewList = [
-            '''"{0}"."{1}"'''.format(i["tableSchema"], i["tableName"])
+            "{0}.{1}".format(self.gen._qi(i["tableSchema"]), self.gen._qi(i["tableName"]))
             for i in list(self.getGeomColumnDictV2(showViews=True).values())
             if i["tableType"] == "VIEW"
         ]
@@ -2504,58 +2518,15 @@ class PostgisDb(AbstractDb):
             self.db.close()
 
     @ensure_connected
-    def checkTemplate(self, version=None):
-        if not version:
-            version = self.getDatabaseVersion()
-        dbName = self.getTemplateName(version)
-        for row in self._fetch_all(self.gen.checkTemplate()):
-            if row[0] == dbName:
-                return True
-        return False
-
-    @ensure_connected
-    def createTemplateDatabase(self, version):
-        """
-        version: edgv version
-        creates an empty database with the name of a template
-        """
-        dbName = self.getTemplateName(version)
-        try:
-            self.dropDatabase(dbName)
-        except:
-            pass
-        self.createDatabase(dbName)
-
-    @ensure_connected
     def createDatabase(self, dbName):
         """
         Creates a database with a given name
         """
         self._execute_autocommit(self.gen.getCreateDatabase(dbName))
 
-    def getTemplateName(self, version):
-        if version == "2.1.3":
-            return "template_edgv_213"
-        elif version == "2.1.3 Pro" or version == "EDGV 2.1.3 Pro":
-            return "template_edgv_213_pro"
-        elif version == "FTer_2a_Ed":
-            return "template_edgv_fter_2a_ed"
-        elif version in ("3.0", "EDGV 3.0"):
-            return "template_edgv_3"
-        elif version in ("EDGV 3.0 Pro", "3.0 Pro"):
-            return "template_edgv_3_pro"
-        elif version in ("EDGV 3.0 Topo", "3.0 Topo"):
-            return "template_edgv_3_topo"
-        elif version in ("EDGV 3.0 Orto", "3.0 Orto"):
-            return "template_edgv_3_orto"
-
     @ensure_connected
     @transactional()
-    def setDbAsTemplate(
-        self, version=None, dbName=None, setTemplate=True, useTransaction=True
-    ):
-        if not dbName:
-            dbName = self.getTemplateName(version)
+    def setDbAsTemplate(self, dbName, setTemplate=True, useTransaction=True):
         sql = self.gen.setDbAsTemplate(dbName, setTemplate)
         try:
             self._execute(sql)
@@ -2670,33 +2641,28 @@ class PostgisDb(AbstractDb):
         commands = sql.split("#")
         return commands
 
-    def getImplementationVersionFromFile(self, edgvVersion):
-        edgvPath = self.getCreationSqlPath(edgvVersion)
-        commands = self.getCommandsFromFile(edgvPath)
-        searchString = (
-            "INSERT INTO public.db_metadata (edgvversion, dbimplversion) VALUES ("
-        )
-        for command in commands:
-            if searchString in command:
-                return (
-                    command.split(searchString)[-1]
-                    .split(",")[1]
-                    .replace(")", "")
-                    .replace("'", "")
-                )
-
     @ensure_connected
     @transactional()
     def setStructureFromSql(
         self, version, epsg, useTransaction=True, closeAfterUsage=True
     ):
+        """
+        Builds the EDGV structure of the given version on this (empty)
+        database, at the given epsg, from the creation sql shipped with the
+        plugin.
+        """
         edgvPath = self.getCreationSqlPath(version)
-        commands = [i for i in self.getCommandsFromFile(edgvPath, epsg=epsg) if i != ""]
+        commands = [
+            command.strip()
+            for command in self.getCommandsFromFile(edgvPath, epsg=epsg)
+            if command.strip()
+        ]
         try:
-            for command in commands:
-                command = command.strip()
-                if command:
-                    self._execute(command)
+            # one round trip for the whole model (thousands of commands):
+            # sent one by one, the creation time grows with the network latency.
+            # The separator starts on its own line so that a command ending in
+            # a line comment does not swallow it
+            self._execute("\n;\n".join(commands))
         except Exception as e:
             raise Exception(
                 self.tr("Error on database creation! ")
@@ -2704,8 +2670,8 @@ class PostgisDb(AbstractDb):
                 + self.tr(" Db will be dropped.")
             )
         self.alterSearchPath(version, useTransaction=useTransaction)
-        self.setDbAsTemplate(version=version, useTransaction=useTransaction)
-        self.createStyleTable(useTransaction=useTransaction)
+        # EDGV 2.1.3 Pro creates its own layer_styles: only create it if missing
+        self.checkAndCreateStyleTable(useTransaction=useTransaction)
         # this close is to allow creation from template
         if closeAfterUsage:
             self.db.close()
@@ -3245,7 +3211,7 @@ class PostgisDb(AbstractDb):
                 "",
             )
             lyr = QgsVectorLayer(
-                uri.uri(), inputDict[key]["lyrName"], "postgres", False
+                uri.uri(False), inputDict[key]["lyrName"], "postgres", False
             )
             outputKey = "{0}.{1} ({2})".format(
                 inputDict[key]["tableSchema"],

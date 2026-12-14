@@ -42,6 +42,7 @@ from qgis.core import (
 from qgis.PyQt.QtCore import QMetaType
 
 from DsgTools.core.DSGToolsProcessingAlgs.algRunner import AlgRunner
+from DsgTools.core.Utils.layerIdentity import layerQualifiedName
 
 
 class RuleStatisticsAlgorithm(QgsProcessingAlgorithm):
@@ -96,9 +97,10 @@ class RuleStatisticsAlgorithm(QgsProcessingAlgorithm):
         """
         self.algRunner = AlgRunner()
         layers_list = self.parameterAsLayerList(parameters, self.INPUTLAYERS, context)
+        # schema.table of PostGIS, SAP 3.0 versioned (dsgversioning) and ogr
+        # layers (layerIdentity); other providers carry no table.
         inputLyrNamesWithSchemaList = [
-            f"{lyr.dataProvider().uri().schema()}.{lyr.dataProvider().uri().table()}"
-            for lyr in layers_list
+            name for name in map(layerQualifiedName, layers_list) if name
         ]
         input_data = self.load_rules_from_parameters(parameters)
         rows = self.buildRuleDict(input_data[0], inputLyrNamesWithSchemaList)
@@ -136,8 +138,7 @@ class RuleStatisticsAlgorithm(QgsProcessingAlgorithm):
                 [
                     lyr
                     for lyr in layers_list
-                    if f"{lyr.dataProvider().uri().schema()}.{lyr.dataProvider().uri().table()}"
-                    in row["layers"]
+                    if layerQualifiedName(lyr) in row["layers"]
                 ],
             )
             counterDict[row["type"]].update(failed)

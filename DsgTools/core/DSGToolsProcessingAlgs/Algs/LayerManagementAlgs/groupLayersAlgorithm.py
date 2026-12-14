@@ -39,6 +39,8 @@ from qgis.core import (
 )
 from qgis.utils import iface
 
+from DsgTools.core.Utils.layerIdentity import isVersionedLayer, layerSourceName
+
 
 class GroupLayersAlgorithm(QgsProcessingAlgorithm):
     """
@@ -127,6 +129,10 @@ class GroupLayersAlgorithm(QgsProcessingAlgorithm):
         rootNode: (node item)
         """
         uriText = lyr.dataProvider().dataSourceUri()
+        if isVersionedLayer(lyr):
+            # SAP 3.0 versioned layer: grouped by repository, never by the
+            # service address its uri carries.
+            return self.createGroup(layerSourceName(lyr), rootNode)
         candidateUri = QgsDataSourceUri(uriText)
         rootNodeName = candidateUri.database()
         if not rootNodeName:

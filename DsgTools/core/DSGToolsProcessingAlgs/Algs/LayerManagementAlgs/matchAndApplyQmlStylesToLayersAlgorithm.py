@@ -33,6 +33,8 @@ from qgis.core import (
     QgsProcessingParameterString,
 )
 
+from DsgTools.core.Utils.layerIdentity import layerTableName
+
 
 class MatchAndApplyQmlStylesToLayersAlgorithm(QgsProcessingAlgorithm):
     INPUT_LAYERS = "INPUT_LAYERS"
@@ -104,11 +106,7 @@ class MatchAndApplyQmlStylesToLayersAlgorithm(QgsProcessingAlgorithm):
         for current, lyr in enumerate(inputLyrList):
             if feedback.isCanceled():
                 break
-            lyrName = (
-                lyr.dataProvider().uri().table()
-                if lyr.dataProvider().uri().table() != ""
-                else lyr.name()
-            )
+            lyrName = layerTableName(lyr) or lyr.name()
             if lyrName in qmlDict:
                 lyr.loadNamedStyle(qmlDict[lyrName], True)
                 lyr.triggerRepaint()
@@ -121,11 +119,7 @@ class MatchAndApplyQmlStylesToLayersAlgorithm(QgsProcessingAlgorithm):
         for current, lyr in enumerate(inputLyrList):
             if feedback.isCanceled():
                 break
-            lyrName = (
-                lyr.dataProvider().uri().table()
-                if lyr.dataProvider().uri().table() != ""
-                else lyr.name()
-            )
+            lyrName = layerTableName(lyr) or lyr.name()
             if lyrName in layerNames and inputJSONMap[layerNames.index(lyrName)]["qml"]:
                 doc = QDomDocument()
                 doc.setContent(inputJSONMap[layerNames.index(lyrName)]["qml"])

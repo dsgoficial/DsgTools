@@ -26,6 +26,7 @@ from collections import defaultdict
 from typing import Dict, Tuple, Union
 
 from DsgTools.core.DSGToolsProcessingAlgs.algRunner import AlgRunner, runProcessing
+from DsgTools.core.GeometricTools.geometryHandler import SEARCH_RADIUS_SEGMENTS
 from DsgTools.core.GeometricTools.layerHandler import LayerHandler
 from qgis.PyQt.QtCore import QCoreApplication
 from qgis.core import (
@@ -218,6 +219,7 @@ class IdentifyDanglesAlgorithm(ValidationAlgorithm):
         # filter pointList with filterLayer
         dangleSet = set()
         relatedDict = dict()
+        nearFilterSet = set()
 
         if filterLayer:
             currentStep += 1
@@ -230,9 +232,17 @@ class IdentifyDanglesAlgorithm(ValidationAlgorithm):
                 filterLayer,
                 searchRadius,
                 multiStepFeedback,
+                inputIsBoundaryLayer=inputIsBoundaryLayer,
             )
-            dangleSet = dangleSet.union(danglesWithFilterLayersSet)
-            pointSet = pointSet.difference(dangleSet)
+            if inputIsBoundaryLayer:
+                # Na camada de fronteira, a ponta com filtro no raio que não o toca
+                # ainda pode estar ligada a outra feição da entrada (o ramal curto
+                # que sai do meio de outra linha e acaba no filtro). Quem decide é
+                # a etapa da própria camada.
+                nearFilterSet = danglesWithFilterLayersSet
+            else:
+                dangleSet = dangleSet.union(danglesWithFilterLayersSet)
+                pointSet = pointSet.difference(dangleSet)
         # filter with own layer
         currentStep += 1
         multiStepFeedback.setCurrentStep(currentStep)
@@ -245,6 +255,7 @@ class IdentifyDanglesAlgorithm(ValidationAlgorithm):
             ignoreDanglesOnUnsegmentedLines=ignoreDanglesOnUnsegmentedLines,
             inputIsBoundaryLayer=inputIsBoundaryLayer,
             relatedDict=relatedDict,
+            nearFilterSet=nearFilterSet,
             searchRadius=searchRadius,
             feedback=multiStepFeedback,
         )
@@ -378,16 +389,28 @@ class IdentifyDanglesAlgorithm(ValidationAlgorithm):
         ignoreDanglesOnUnsegmentedLines: bool = False,
         inputIsBoundaryLayer: bool = False,
         relatedDict: dict = None,
+        nearFilterSet: set = None,
         feedback: QgsProcessingMultiStepFeedback = None,
     ) -> set:
+        """
+        nearFilterSet: pontas que a etapa do filtro apontou na camada de fronteira
+        (filtro no raio, nenhum tocado). São soltas, a menos que toquem outra feição
+        da entrada.
+        """
         inputLayerDangles = set()
         nPoints = len(pointSet)
         relatedDict = dict() if relatedDict is None else relatedDict
+        nearFilterSet = set() if nearFilterSet is None else nearFilterSet
         if nPoints == 0:
             return inputLayerDangles
         localTotal = 100 / nPoints
         pool = concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() - 1)
         futures = set()
+
+        def touchesFilter(point) -> bool:
+            # candidateCount conta as feições de filtro que a própria ponta intersecta
+            # (getDanglesWithFilterLayers); sem camada de filtro o dicionário é vazio.
+            return point in relatedDict and relatedDict[point]["candidateCount"] > 0
 
         def evaluate(point) -> Union[QgsPointXY, None]:
             # qgisPoint = QgsGeometry.fromPointXY(point)
@@ -395,7 +418,7 @@ class IdentifyDanglesAlgorithm(ValidationAlgorithm):
             qgisPoint.fromWkb(point)
             geomEngine = QgsGeometry.createGeometryEngine(qgisPoint.constGet())
             geomEngine.prepareGeometry()
-            buffer = qgisPoint.buffer(searchRadius, -1)
+            buffer = qgisPoint.buffer(searchRadius, SEARCH_RADIUS_SEGMENTS)
             bufferBB = buffer.boundingBox()
             # search radius to narrow down candidates
             request = QgsFeatureRequest().setFilterRect(bufferBB)
@@ -416,16 +439,17 @@ class IdentifyDanglesAlgorithm(ValidationAlgorithm):
                         intersectCount += 1
             if intersectCount > 1:
                 return None
+            if inputIsBoundaryLayer and point in nearFilterSet:
+                # filtro no raio sem tocar e nenhuma outra feição da entrada na ponta
+                return point
+            if inputIsBoundaryLayer and touchesFilter(point):
+                # Na camada de fronteira toda linha tem de se ligar a um elemento da
+                # entrada ou dos filtros: a ponta que toca um filtro está ligada, como
+                # a que toca outra linha da entrada (intersectCount > 1), mesmo com
+                # outra feição da entrada no raio (a rede da outra ponta de um trecho
+                # mais curto que o raio, por exemplo).
+                return None
             if inputIsBoundaryLayer and intersectCount == 1 and bufferCount == 1:
-                if relatedDict == dict():
-                    return point
-                if (
-                    point in relatedDict
-                    and relatedDict[point]["candidateCount"]
-                    == relatedDict[point]["bufferCount"]
-                    and relatedDict[point]["candidateCount"] > 0
-                ):
-                    return None
                 return point
             return point if bufferCount != intersectCount else None
 
@@ -459,11 +483,16 @@ class IdentifyDanglesAlgorithm(ValidationAlgorithm):
         searchRadius: float,
         feedback: QgsProcessingMultiStepFeedback,
         ignoreNotSplit: bool = False,
+        inputIsBoundaryLayer: bool = False,
     ) -> Tuple[set, Dict[QgsPointXY, dict]]:
         """
         Builds buffer areas from each point and evaluates the intersecting lines.
         If the number of candidates that intersect the buffer is different than the
         number of intersections of the point with the neighbors, it is a dangle.
+        When the input is a boundary layer, a point that intersects at least one
+        filter feature is connected, so it is only a dangle when it intersects no
+        filter feature and some filter feature lies within the search radius;
+        processAlgorithm still drops it if it touches another input feature.
 
         Returns the set containing the dangles.
         """
@@ -486,7 +515,7 @@ class IdentifyDanglesAlgorithm(ValidationAlgorithm):
             qgisPoint.fromWkb(point)
             # qgisPoint = QgsGeometry.fromPointXY(point)
             # search radius to narrow down candidates
-            buffer = qgisPoint.buffer(searchRadius, -1)
+            buffer = qgisPoint.buffer(searchRadius, SEARCH_RADIUS_SEGMENTS)
             bufferBB = buffer.boundingBox()
             # if there is only one feat in candidateIds, that means that it is not a dangle
             for id in spatialIdx.intersects(bufferBB):
@@ -513,7 +542,15 @@ class IdentifyDanglesAlgorithm(ValidationAlgorithm):
                 break
             dangle, dangleDict = future.result()
             relatedDict[dangle] = dangleDict
-            if dangleDict["candidateCount"] != dangleDict["bufferCount"]:
+            # candidateCount <= bufferCount sempre (só conta dentro do teste do buffer).
+            # Na camada de fronteira, um segundo filtro no raio que a ponta não toca
+            # não a solta se ela já toca outro filtro.
+            nearMissOnFilter = (
+                dangleDict["candidateCount"] == 0
+                if inputIsBoundaryLayer
+                else dangleDict["candidateCount"] != dangleDict["bufferCount"]
+            )
+            if nearMissOnFilter and dangleDict["bufferCount"] > 0:
                 danglesWithFilterLayers.add(dangle)
             multiStepFeedback.setProgress(localTotal * current)
 

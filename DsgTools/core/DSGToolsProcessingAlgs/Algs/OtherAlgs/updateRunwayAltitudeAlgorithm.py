@@ -10,6 +10,9 @@ from qgis.core import (
     QgsProcessingParameterNumber,
     QgsVectorLayer,
     QgsRasterLayer,
+    QgsCoordinateTransform,
+    QgsProcessingException,
+    QgsProject,
 )
 from DsgTools.core.DSGToolsProcessingAlgs.algRunner import AlgRunner
 
@@ -65,43 +68,65 @@ class UpdateRunwayAltitudeAlgorithm(QgsProcessingAlgorithm):
         context,
         feedback=None,
     ):
+        """Samples the DEM at the centroid of each feature (in the DEM CRS)
+        and writes the altitude through the EDIT BUFFER of the layer, in one
+        undoable edit command per layer and without commit, as the correction
+        algorithms of the workflows do (LayerHandler.updateOriginalLayerFeatures).
+        The former direct provider write (dataProvider().changeAttributeValues)
+        bypassed the buffer and the undo, and on a SAP 3.0 versioned layer
+        (dsgversioning) was a save of its own. Works with any provider: the
+        layers come from the project, never from a database connection."""
         layerIds = []
-        if feedback is not None:
-            multiStepFeedback = QgsProcessingMultiStepFeedback(
-                len(inputLyrs) * 2, feedback
-            )
-        else:
-            multiStepFeedback = None
-        for currentStep, original_lyr in enumerate(inputLyrs):
-            if feedback is not None and feedback.isCanceled():
-                break
-            fields = original_lyr.fields()
-            altitude = fields.indexFromName(altitudeField)
-            lyr = self.algRunner.runAddAutoIncrementalField(
-                inputLyr=original_lyr,
-                context=context,
-                feedback=multiStepFeedback,
-                fieldName="AUTO",
-            )
-            multiStepFeedback.setCurrentStep(currentStep + 1)
-            self.algRunner.runCreateSpatialIndex(
-                inputLyr=lyr,
-                context=context,
-                feedback=multiStepFeedback,
-                is_child_algorithm=True,
-            )
-
-            multiStepFeedback.setCurrentStep(currentStep + 2)
-
+        nLayers = len(inputLyrs)
+        for current, original_lyr in enumerate(inputLyrs):
+            if feedback is not None:
+                if feedback.isCanceled():
+                    break
+                feedback.setProgress(100 * current / nLayers if nLayers else 0)
+            altitude = original_lyr.fields().indexFromName(altitudeField)
+            if altitude == -1:
+                if feedback is not None:
+                    feedback.pushWarning(
+                        self.tr("Layer {0} has no field {1}: skipped.").format(
+                            original_lyr.name(), altitudeField
+                        )
+                    )
+                continue
+            toRaster = None
+            if (
+                raster.crs().isValid()
+                and original_lyr.crs().isValid()
+                and raster.crs() != original_lyr.crs()
+            ):
+                toRaster = QgsCoordinateTransform(
+                    original_lyr.crs(), raster.crs(), QgsProject.instance()
+                )
             data = {}
             for f in original_lyr.getFeatures():
-                c = f.geometry().centroid().asPoint()
+                geom = f.geometry()
+                if geom.isNull() or geom.isEmpty():
+                    continue
+                c = geom.centroid().asPoint()
+                if toRaster is not None:
+                    c = toRaster.transform(c)
                 value, success = raster.dataProvider().sample(c, 1)
+                if not success:
+                    continue
                 if decimals != -1:
                     value = round(value, decimals)
-                if success:
-                    data[f.id()] = {altitude: value}
-            original_lyr.dataProvider().changeAttributeValues(data)
+                if f[altitudeField] != value:
+                    data[f.id()] = value
+            if data:
+                if not original_lyr.isEditable() and not original_lyr.startEditing():
+                    raise QgsProcessingException(
+                        self.tr("Layer {0} cannot be edited.").format(
+                            original_lyr.name()
+                        )
+                    )
+                original_lyr.beginEditCommand(self.tr("Update runway altitude"))
+                for fid, value in data.items():
+                    original_lyr.changeAttributeValue(fid, altitude, value)
+                original_lyr.endEditCommand()
             layerIds.append(original_lyr.id())
         return layerIds
 
