@@ -20,6 +20,7 @@ PASSAM=(
   tests.test_networkGuard
   tests.test_postgisDb_refactor
   tests.test_postgisSqlGeneratorSafety
+  tests.test_processingWidgets
   tests.test_sap3CorrectionAlgs
   tests.test_sqlInjectionCount
   tests.test_terrainHandler
