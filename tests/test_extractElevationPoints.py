@@ -691,7 +691,9 @@ class CotaDecimalTestCase(unittest.TestCase):
         self.assertAlmostEqual(out[1, 1], 24.7)
 
     def test_vizinho_decimal_substitui_a_cota_redonda(self):
-        npRaster = np.array([[23.0, 23.0, 23.0], [23.0, 23.0, 23.4], [23.0, 23.0, 23.0]])
+        npRaster = np.array(
+            [[23.0, 23.0, 23.0], [23.0, 23.0, 23.4], [23.0, 23.0, 23.0]]
+        )
         self.assertEqual(findNearbyNonMultiplePixel((1, 1), npRaster, 1), (1, 2))
 
     def test_valor_gravado_inteiro_ou_com_uma_casa(self):
@@ -730,7 +732,10 @@ class CotaDecimalTestCase(unittest.TestCase):
             np.array([[21.2, 22.1], [23.4, 22.8]], dtype=float),
         )
         feat = createMaxPointFeatFromRasterLayer(
-            inputRaster=path, fields=self.fields, fieldName="cota", contourHeightInterval=10
+            inputRaster=path,
+            fields=self.fields,
+            fieldName="cota",
+            contourHeightInterval=10,
         )
         self.assertEqual(feat["cota"], 23)
 

@@ -133,7 +133,9 @@ def elevationDecimals(contourHeightInterval: float = None) -> int:
     return 1 if 0 < contourHeightInterval < 2 else 0
 
 
-def roundElevations(npRaster: np.array, contourHeightInterval: float = None) -> np.array:
+def roundElevations(
+    npRaster: np.array, contourHeightInterval: float = None
+) -> np.array:
     """Arredonda o MDE na precisão da cota (ver elevationDecimals), preservando o NaN."""
     nanIndexes = np.isnan(npRaster)
     decimals = elevationDecimals(contourHeightInterval)

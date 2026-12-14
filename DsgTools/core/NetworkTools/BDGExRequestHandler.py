@@ -81,9 +81,9 @@ class BDGExRequestHandler(QObject):
             )
         url = self.availableServicesDict[service]["url"]
         if not self.availableServicesDict[service]["services"][serviceType]:
-            self.availableServicesDict[service]["services"][serviceType] = (
-                self.getCapabilitiesDict(service, url, service_type=serviceType)
-            )
+            self.availableServicesDict[service]["services"][
+                serviceType
+            ] = self.getCapabilitiesDict(service, url, service_type=serviceType)
         layers = self.availableServicesDict[service]["services"][serviceType]
         if layers is not None:
             layer = layers.get(layerList[0], None) or layers.get(
