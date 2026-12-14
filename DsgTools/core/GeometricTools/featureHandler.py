@@ -123,6 +123,7 @@ class FeatureHandler(QObject):
         attributeTupple=False,
         coordinateTransformer=None,
         parameterDict=None,
+        ignoredIndexes=None,
     ):
         parameterDict = {} if parameterDict is None else parameterDict
         bList = [] if bList is None else bList
@@ -138,7 +139,7 @@ class FeatureHandler(QObject):
             newfeat["layer"] = classname
             if attributeTupple:
                 newfeat["tupple"] = self.attributeHandler.getTuppleAttribute(
-                    feature, unifiedLyr, bList=bList
+                    feature, unifiedLyr, bList=bList, ignoredIndexes=ignoredIndexes
                 )
             newFeats.append(newfeat)
         return newFeats

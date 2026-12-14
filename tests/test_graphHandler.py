@@ -24,10 +24,26 @@
 import sys
 import unittest
 import networkx as nx
+from qgis.core import QgsGeometry, QgsPointXY
 from DsgTools.core.GeometricTools.graphHandler import (
     fetch_connected_nodes,
     buildAuxFlowGraph,
 )
+
+
+def nodeIdDict(G):
+    """Geometria de cada nó, que o buildAuxFlowGraph usa para ordenar os pares
+    nascente-foz pela distância; aqui todos coincidem, então a distância não
+    desempata nada."""
+    return {node: QgsGeometry.fromPointXY(QgsPointXY(0, 0)).asWkb() for node in G}
+
+
+def addFeatIds(G):
+    """Cada aresta é uma feição da camada de drenagem: o buildAuxFlowGraph
+    compara as arestas pelo featid."""
+    for featid, (a, b) in enumerate(G.edges):
+        G[a][b]["featid"] = featid
+    return G
 
 
 class FetchConnectedNodesTestCase(unittest.TestCase):
@@ -145,7 +161,7 @@ class BuildAuxFlowGraphTestCase(unittest.TestCase):
                 (18, 15),
             ]
         )
-        outputG = buildAuxFlowGraph(nx, G, {1, 9}, {15, 16})
+        outputG = buildAuxFlowGraph(nx, addFeatIds(G), {1, 9}, {15, 16}, nodeIdDict(G))
         self.assertEqual(set(expectedG.nodes), set(outputG.nodes))
         self.assertEqual(set(expectedG.edges), set(outputG.edges))
         self.assertEqual(set(expectedG.adj), set(outputG.adj))
@@ -175,7 +191,7 @@ class BuildAuxFlowGraphTestCase(unittest.TestCase):
                 (4, 5),
             ]
         )
-        outputG = buildAuxFlowGraph(nx, G, {1}, {5})
+        outputG = buildAuxFlowGraph(nx, addFeatIds(G), {1}, {5}, nodeIdDict(G))
         self.assertEqual(set(expectedG.nodes), set(outputG.nodes))
         self.assertEqual(set(expectedG.edges), set(outputG.edges))
         self.assertEqual(set(expectedG.adj), set(outputG.adj))
@@ -220,49 +236,28 @@ class BuildAuxFlowGraphTestCase(unittest.TestCase):
                 (24, 33),
             ]
         )
-        expectedG = nx.DiGraph()
-        expectedG.add_edges_from(
-            [
-                (1, 3),
-                (2, 3),
-                (3, 4),
-                (5, 4),
-                (4, 7),
-                (6, 7),
-                (7, 8),
-                (8, 9),
-                (8, 13),
-                (11, 12),
-                (12, 13),
-                (13, 14),
-                (9, 10),
-                (14, 10),
-                (14, 15),
-                (15, 16),
-                (10, 17),
-                (17, 18),
-                (25, 26),
-                (26, 27),
-                (28, 27),
-                (27, 29),
-                (17, 18),
-                (18, 31),
-                (30, 31),
-                (31, 32),
-                (24, 33),
-                (33, 22),
-                (23, 22),
-                (22, 34),
-                (21, 34),
-                (34, 19),
-                (19, 18),
-                (20, 19),
-            ]
+        # O grafo tem duas saídas a partir do nó 17 (por 18 e por 26), então
+        # alguma bifurcação é inevitável e há mais de uma orientação aceitável;
+        # o teste exige um fluxo válido, não uma orientação específica.
+        sources, sinks = {1, 24}, {16, 29, 32}
+        outputG = buildAuxFlowGraph(
+            nx, addFeatIds(G), set(sources), set(sinks), nodeIdDict(G)
         )
-        outputG = buildAuxFlowGraph(nx, G, {1, 24}, {16, 29, 32})
-        self.assertEqual(set(expectedG.nodes), set(outputG.nodes))
-        self.assertEqual(set(expectedG.edges), set(outputG.edges))
-        self.assertEqual(set(expectedG.adj), set(outputG.adj))
+        self.assertEqual(
+            {frozenset(edge) for edge in G.edges},
+            {frozenset(edge) for edge in outputG.edges},
+        )
+        self.assertEqual(len(G.edges), len(outputG.edges))
+        self.assertTrue(nx.is_directed_acyclic_graph(outputG))
+        for node in sources:
+            self.assertEqual(outputG.in_degree(node), 0)
+        for node in sinks:
+            self.assertEqual(outputG.out_degree(node), 0)
+        for node in outputG.nodes:
+            self.assertTrue(
+                node in sinks or nx.descendants(outputG, node) & sinks,
+                f"o nó {node} não escoa para nenhuma foz",
+            )
 
     def test_build_flow_dict_case4(self):
         G = nx.Graph()
@@ -341,7 +336,9 @@ class BuildAuxFlowGraphTestCase(unittest.TestCase):
                 (30, 31),
             ]
         )
-        outputG = buildAuxFlowGraph(nx, G, {1, 9}, {15, 16, 31})
+        outputG = buildAuxFlowGraph(
+            nx, addFeatIds(G), {1, 9}, {15, 16, 31}, nodeIdDict(G)
+        )
         self.assertEqual(set(expectedG.nodes), set(outputG.nodes))
         self.assertEqual(set(expectedG.edges), set(outputG.edges))
         self.assertEqual(set(expectedG.adj), set(outputG.adj))

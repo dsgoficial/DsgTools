@@ -28,7 +28,6 @@ import qgis  # NOQA switch sip api
 
 import os
 import yaml
-import nose2
 import shutil
 import glob
 import hashlib
@@ -82,9 +81,12 @@ class AlgorithmsTest(object):
                         idx, len(algorithm_tests["tests"]), algtest["name"]
                     )
                 )
-                yield self.check_algorithm, algtest["name"], algtest
+                # o nose rodava cada item de um gerador; o unittest só cria o
+                # gerador e o teste passava sem rodar nada
+                with self.subTest(algtest["name"]):
+                    self.check_algorithm_definition(algtest["name"], algtest)
 
-    def check_algorithm(self, name, defs):
+    def check_algorithm_definition(self, name, defs):
         """
         Will run an algorithm definition and check if it generates the expected result
         :param name: The identifier name used in the test output heading
@@ -444,4 +446,4 @@ class GenericAlgorithmsTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    nose2.main()
+    unittest.main()

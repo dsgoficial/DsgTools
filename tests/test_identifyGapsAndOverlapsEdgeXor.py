@@ -53,9 +53,10 @@ class IdentifyCoverageEdgeXorTest(unittest.TestCase):
             QgsProcessingFeedback(),
         )
         self.assertTrue(successful)
+        # as camadas de saída pertencem ao contexto, que é destruído no retorno:
+        # tira-as dele para que sobrevivam ao teste
         return {
-            key: QgsProcessingUtils.mapLayerFromString(layer_id, context)
-            for key, layer_id in results.items()
+            key: context.takeResultLayer(layer_id) for key, layer_id in results.items()
         }
 
     def test_canonical_segment_key_ignores_orientation_only(self):
@@ -129,12 +130,8 @@ class IdentifyCoverageEdgeXorTest(unittest.TestCase):
         self.assertAlmostEqual(flags[0].geometry().area(), 20.0, places=6)
 
     def test_intermediate_node_on_one_side_is_reported(self):
-        left = polygon_layer(
-            "left", ["POLYGON ((0 0, 5 0, 5 5, 5 10, 0 10, 0 0))"]
-        )
-        right = polygon_layer(
-            "right", ["POLYGON ((5 0, 10 0, 10 10, 5 10, 5 0))"]
-        )
+        left = polygon_layer("left", ["POLYGON ((0 0, 5 0, 5 5, 5 10, 0 10, 0 0))"])
+        right = polygon_layer("right", ["POLYGON ((5 0, 10 0, 10 10, 5 10, 5 0))"])
         frame = polygon_layer(
             "frame", ["POLYGON ((0 0, 5 0, 10 0, 10 10, 5 10, 0 10, 0 0))"]
         )
@@ -147,12 +144,8 @@ class IdentifyCoverageEdgeXorTest(unittest.TestCase):
         self.assertAlmostEqual(point.y(), 5.0, places=6)
 
     def test_matching_intermediate_nodes_are_valid(self):
-        left = polygon_layer(
-            "left", ["POLYGON ((0 0, 5 0, 5 5, 5 10, 0 10, 0 0))"]
-        )
-        right = polygon_layer(
-            "right", ["POLYGON ((5 0, 10 0, 10 10, 5 10, 5 5, 5 0))"]
-        )
+        left = polygon_layer("left", ["POLYGON ((0 0, 5 0, 5 5, 5 10, 0 10, 0 0))"])
+        right = polygon_layer("right", ["POLYGON ((5 0, 10 0, 10 10, 5 10, 5 5, 5 0))"])
         frame = polygon_layer(
             "frame", ["POLYGON ((0 0, 5 0, 10 0, 10 10, 5 10, 0 10, 0 0))"]
         )

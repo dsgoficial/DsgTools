@@ -25,12 +25,6 @@ jobs:
         run: ./start.sh
       - name: Tests
         run: ./exec.sh
-      # Módulos com falhas já registradas em tests/README.md: rodam para que a
-      # melhora ou a piora apareça no log, mas não reprovam o job
-      - name: Tests with known failures
-        if: always()
-        continue-on-error: true
-        run: ./exec.sh quebrados
       - name: Stop the environment
         if: always()
         run: ./stop.sh

@@ -2,6 +2,15 @@
 
 ## 5.5.0 - dev
 
+Correções de bug:
+
+- Construir polígonos a partir de centroides e limites (Build Polygons From Center Points And Boundaries) falhava ao gravar o campo auxiliar que combina os atributos dos centroides quando o valor passava de 200 caracteres; o campo deixa de ter limite, porque truncá-lo juntaria combinações diferentes;
+- Desconstruir polígonos (Unbuild Polygons) não devolvia nenhum contorno desde a 4.17.35, e o número de centroides variava entre execuções com a mesma entrada; os contornos voltam e os centroides saem sempre os mesmos;
+- Dissolver polígonos com mesmo conjunto de atributos (Dissolve Polygons With Same Attribute Set) não dissolvia nada, porque a chave primária da camada entrava na comparação dos atributos; passam a valer também as opções de ignorar chave primária e campos virtuais e a lista de atributos ignorados;
+- Desagregar geometrias (Deaggregate Geometries) volta a apagar as feições sem geometria, que deixara de remover na 4.13.52;
+- Algoritmos que passam a mesma camada em dois parâmetros de um algoritmo do Processing (como linhas cortadas por elas mesmas) recebiam duas cópias distintas, e o algoritmo as tratava como camadas diferentes;
+- Identificar feições duplicadas e geometrias duplicadas (Identify Duplicated Features / Geometries) listam os ids de cada grupo em ordem, que antes variava entre execuções;
+
 ## 5.4.1 - 2026-12-14
 
 Correções de bug:

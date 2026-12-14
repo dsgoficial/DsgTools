@@ -126,6 +126,8 @@ class DissolvePolygonsWithSameAttributesAlgorithm(ValidationAlgorithm):
             onlySelected=onlySelected,
             feedback=multiStepFeedback,
             attributeTupple=False if tol == -1 else True,
+            excludePrimaryKeys=ignorePK,
+            ignoreVirtualFields=ignoreVirtual,
         )
         currentStep += 1
 

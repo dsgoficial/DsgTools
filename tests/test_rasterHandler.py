@@ -21,136 +21,139 @@
  ***************************************************************************/
 """
 
+import os
+import shutil
 import sys
+import tempfile
 import unittest
-from unittest.mock import MagicMock
-from osgeo import gdal, ogr
-from osgeo.gdal import Dataset
+
+import numpy as np
+from osgeo import gdal
 from qgis.core import (
-    QgsFields,
-    QgsRasterLayer,
-    QgsVectorLayer,
     QgsFeature,
+    QgsField,
+    QgsFields,
     QgsGeometry,
     QgsPoint,
+    QgsRasterLayer,
+    QgsVectorLayer,
 )
-import numpy as np
+from qgis.PyQt.QtCore import QVariant
+from qgis.testing import start_app
 
 from DsgTools.core.GeometricTools import rasterHandler
 from DsgTools.core.GeometricTools.affine import Affine
 
+start_app()
+
+# raster 2x2 com origem em (0, 0) e pixel de 1 m; linha 0 = [1, 2], linha 1 = [3, 4]
+GEOTRANSFORM = (0, 1, 0, 0, 0, -1)
+VALUES = np.array([[1, 2], [3, 4]])
+
 
 class TestRasterHandler(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tempDir = tempfile.mkdtemp()
+        cls.rasterPath = os.path.join(cls.tempDir, "raster.tif")
+        ds = gdal.GetDriverByName("GTiff").Create(
+            cls.rasterPath, 2, 2, 1, gdal.GDT_Int16
+        )
+        ds.SetGeoTransform(GEOTRANSFORM)
+        ds.GetRasterBand(1).WriteArray(VALUES)
+        ds = None
+        cls.rasterLayer = QgsRasterLayer(cls.rasterPath, "raster")
+        assert cls.rasterLayer.isValid()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.rasterLayer = None
+        shutil.rmtree(cls.tempDir, ignore_errors=True)
+
     def setUp(self):
-        # Create a mock QgsRasterLayer
-        self.mockRasterLayer = MagicMock(spec=QgsRasterLayer)
-        self.mockRasterDataProvider = MagicMock()
-        self.mockRasterDataProvider.dataSourceUri.return_value = "mock_raster.tif"
-        self.mockRasterLayer.dataProvider.return_value = self.mockRasterDataProvider
+        self.fieldName = "value"
+        self.fields = QgsFields()
+        self.fields.append(QgsField(self.fieldName, QVariant.Double))
+        # readAsNumpy devolve o array transposto: npRaster[coluna, linha]
+        self.npRaster = VALUES.transpose()
+        self.transform = Affine.from_gdal(*GEOTRANSFORM)
 
-        # Create a mock Dataset
-        self.mockDataset = MagicMock(spec=Dataset)
-
-        # Create a mock QgsVectorLayer
-        self.mockVectorLayer = MagicMock(spec=QgsVectorLayer)
-        self.mockVectorLayer.featureCount.return_value = 2
-
-        # Create mock GeoTransform values
-        self.mockGeoTransform = (0, 1, 0, 0, 0, -1)
-
-        # Create mock numpy array
-        self.mockNumpyArray = np.array([[1, 2], [3, 4]])
-
-    def tearDown(self):
-        pass
+    def expectedFeature(self, x, y, value):
+        feat = QgsFeature(self.fields)
+        feat.setGeometry(QgsGeometry(QgsPoint(x, y)))
+        feat[self.fieldName] = value
+        return feat
 
     def test_readAsNumpy(self):
-        ds, npArray = rasterHandler.readAsNumpy(self.mockRasterLayer)
-        self.assertEqual(ds, self.mockDataset)
-        self.assertTrue(np.array_equal(npArray, self.mockNumpyArray))
+        for inputRaster in (self.rasterLayer, self.rasterPath):
+            ds, npArray = rasterHandler.readAsNumpy(inputRaster)
+            self.assertEqual(ds.GetGeoTransform(), GEOTRANSFORM)
+            self.assertTrue(np.array_equal(npArray, self.npRaster))
 
     def test_getCoordinateTransform(self):
-        transform = rasterHandler.getCoordinateTransform(self.mockDataset)
-        self.assertEqual(transform, Affine.from_gdal(*self.mockGeoTransform))
+        ds = gdal.Open(self.rasterPath)
+        transform = rasterHandler.getCoordinateTransform(ds)
+        self.assertEqual(transform, self.transform)
 
     def test_getMaxCoordinatesFromNpArray(self):
-        maxCoords = rasterHandler.getMaxCoordinatesFromNpArray(self.mockNumpyArray)
-        expectedCoords = np.array([[1, 1]])
-        self.assertTrue(np.array_equal(maxCoords, expectedCoords))
+        maxCoords = rasterHandler.getMaxCoordinatesFromNpArray(VALUES)
+        self.assertTrue(np.array_equal(maxCoords, np.array([[1, 1]])))
 
     def test_getMinCoordinatesFromNpArray(self):
-        minCoords = rasterHandler.getMinCoordinatesFromNpArray(self.mockNumpyArray)
-        expectedCoords = np.array([[0, 0]])
-        self.assertTrue(np.array_equal(minCoords, expectedCoords))
+        minCoords = rasterHandler.getMinCoordinatesFromNpArray(VALUES)
+        self.assertTrue(np.array_equal(minCoords, np.array([[0, 0]])))
 
     def test_createFeatureWithPixelValueFromPixelCoordinates(self):
-        pixelCoordinates = (0.5, 0.5)
-        fieldName = "value"
-        fields = QgsFields()
-        npRaster = self.mockNumpyArray
-        transform = Affine.from_gdal(*self.mockGeoTransform)
         feat = rasterHandler.createFeatureWithPixelValueFromPixelCoordinates(
-            pixelCoordinates, fieldName, fields, npRaster, transform
+            (1, 0), self.fieldName, self.fields, self.npRaster, self.transform
         )
-        expectedGeom = QgsGeometry(QgsPoint(0.5, -0.5))
-        expectedFeat = QgsFeature(fields)
-        expectedFeat.setGeometry(expectedGeom)
-        expectedFeat[fieldName] = 1
-        self.assertEqual(feat, expectedFeat)
+        self.assertEqual(feat, self.expectedFeature(1, 0, 2))
+
+    def test_createFeatureWithPixelValueOutsideRasterIsNone(self):
+        feat = rasterHandler.createFeatureWithPixelValueFromPixelCoordinates(
+            (5, 5), self.fieldName, self.fields, self.npRaster, self.transform
+        )
+        self.assertIsNone(feat)
 
     def test_createFeatureListWithPixelValuesFromPixelCoordinatesArray(self):
-        pixelCoordinates = np.array([[0.5, 0.5], [1.5, 1.5]])
-        fieldName = "value"
-        fields = QgsFields()
-        npRaster = self.mockNumpyArray
-        transform = Affine.from_gdal(*self.mockGeoTransform)
         featList = (
             rasterHandler.createFeatureListWithPixelValuesFromPixelCoordinatesArray(
-                pixelCoordinates, fieldName, fields, npRaster, transform
+                np.array([[0, 0], [1, 1], [5, 5]]),
+                self.fieldName,
+                self.fields,
+                self.npRaster,
+                self.transform,
             )
         )
-        expectedGeom1 = QgsGeometry(QgsPoint(0.5, -0.5))
-        expectedFeat1 = QgsFeature(fields)
-        expectedFeat1.setGeometry(expectedGeom1)
-        expectedFeat1[fieldName] = 1
-        expectedGeom2 = QgsGeometry(QgsPoint(1.5, -1.5))
-        expectedFeat2 = QgsFeature(fields)
-        expectedFeat2.setGeometry(expectedGeom2)
-        expectedFeat2[fieldName] = 4
-        self.assertEqual(len(featList), 2)
-        self.assertEqual(featList[0], expectedFeat1)
-        self.assertEqual(featList[1], expectedFeat2)
+        # a coordenada fora do raster é descartada
+        self.assertEqual(
+            featList,
+            [self.expectedFeature(0, 0, 1), self.expectedFeature(1, -1, 4)],
+        )
 
     def test_createFeatureWithPixelValueFromTerrainCoordinates(self):
-        terrainCoordinates = (0.5, -0.5)
-        fieldName = "value"
-        fields = QgsFields()
-        npRaster = self.mockNumpyArray
-        transform = Affine.from_gdal(*self.mockGeoTransform)
+        # (1.5, -0.5) cai no pixel da coluna 1, linha 0
         feat = rasterHandler.createFeatureWithPixelValueFromTerrainCoordinates(
-            terrainCoordinates, fieldName, fields, npRaster, transform
+            (1.5, -0.5), self.fieldName, self.fields, self.npRaster, self.transform
         )
-        expectedGeom = QgsGeometry(QgsPoint(0.5, -0.5))
-        expectedFeat = QgsFeature(fields)
-        expectedFeat.setGeometry(expectedGeom)
-        expectedFeat[fieldName] = 1
-        self.assertEqual(feat, expectedFeat)
+        self.assertEqual(feat, self.expectedFeature(1.5, -0.5, 2))
 
     def test_buildNumpyNodataMask(self):
-        mockRasterLayer = MagicMock(spec=QgsRasterLayer)
-        mockRasterLayer.rasterUnitsPerPixelX.return_value = 1
-        mockRasterLayer.rasterUnitsPerPixelY.return_value = 1
-        mockRasterLayer.extent.return_value.toRectF.return_value.getCoords.return_value = (
-            0,
-            0,
-            2,
-            2,
-        )
-        mockVectorLayer = MagicMock(spec=QgsVectorLayer)
-        mockVectorLayer.featureCount.return_value = 2
-        npRaster = rasterHandler.buildNumpyNodataMask(mockRasterLayer, mockVectorLayer)
-        expectedNpRaster = np.array([[np.nan, np.nan], [np.nan, np.nan]])
-        self.assertTrue(np.array_equal(npRaster, expectedNpRaster))
+        vectorLayer = QgsVectorLayer("Polygon", "mask", "memory")
+        feat = QgsFeature()
+        # cobre só a coluna da esquerda do raster
+        feat.setGeometry(QgsGeometry.fromWkt("POLYGON ((0 0, 1 0, 1 -2, 0 -2, 0 0))"))
+        vectorLayer.dataProvider().addFeatures([feat])
+        npRaster = rasterHandler.buildNumpyNodataMask(self.rasterLayer, vectorLayer)
+        self.assertEqual(npRaster.shape, (2, 2))
+        self.assertTrue(np.isnan(npRaster[:, 0]).all())
+        self.assertFalse(np.isnan(npRaster[:, 1]).any())
+
+    def test_buildNumpyNodataMaskWithoutFeatures(self):
+        vectorLayer = QgsVectorLayer("Polygon", "mask", "memory")
+        npRaster = rasterHandler.buildNumpyNodataMask(self.rasterLayer, vectorLayer)
+        self.assertEqual(npRaster.shape, (2, 2))
+        self.assertFalse(np.isnan(npRaster.astype(float)).any())
 
 
 def run_all():
