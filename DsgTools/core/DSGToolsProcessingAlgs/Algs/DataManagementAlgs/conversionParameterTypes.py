@@ -36,9 +36,7 @@ class ParameterDbConversionType(QgsProcessingParameterType):
         return ParameterDbConversion(name)  # mudar
 
     def metadata(self):
-        return {
-            "widget_wrapper": "DsgTools.gui.ProcessingUI.dbConversionWrapper.DbConversionWrapper"
-        }  # mudar
+        return {"widget_wrapper": {"widget_type": "dsgtools_db_conversion"}}  # mudar
 
     def name(self):
         return QCoreApplication.translate("Processing", "Database Conversion Maps")
@@ -51,6 +49,14 @@ class ParameterDbConversionType(QgsProcessingParameterType):
             "Processing",
             "A list of database conversion maps. Used in the Convert Database algorithm.",
         )
+
+    def acceptedParameterTypes(self):
+        # nenhum parâmetro de modelo alimenta este tipo; sem o método, o
+        # modelador acusa NotImplementedError ao montar a lista de fontes
+        return []
+
+    def acceptedOutputTypes(self):
+        return []
 
 
 class ParameterDbConversion(QgsProcessingParameterDefinition):

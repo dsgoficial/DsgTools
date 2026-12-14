@@ -30,7 +30,7 @@ from qgis.core import (
     QgsProcessingParameterNumber,
     QgsProcessingParameterFileDestination,
 )
-from processing.gui.wrappers import WidgetWrapper
+from DsgTools.gui.ProcessingUI.dsgWidgetWrapper import DsgWidgetWrapper
 from qgis.PyQt.QtWidgets import QLineEdit
 from DsgTools.core.dsgEnums import DsgEnums
 from DsgTools.core.Factories.DbFactory.dbFactory import DbFactory
@@ -81,11 +81,7 @@ class IdentifyDifferencesBetweenDatabaseModelsAlgorithm(QgsProcessingAlgorithm):
             self.PASSWORD,
             self.tr("Database Password"),
         )
-        password.setMetadata(
-            {
-                "widget_wrapper": "DsgTools.core.DSGToolsProcessingAlgs.Algs.OtherAlgs.identifyDifferencesBetweenDatabaseModelsAlgorithm.MyWidgetWrapper"
-            }
-        )
+        password.setMetadata({"widget_wrapper": {"widget_type": "dsgtools_password"}})
 
         self.addParameter(password)
 
@@ -926,7 +922,7 @@ class IdentifyDifferencesBetweenDatabaseModelsAlgorithm(QgsProcessingAlgorithm):
         return IdentifyDifferencesBetweenDatabaseModelsAlgorithm()
 
 
-class MyWidgetWrapper(WidgetWrapper):
+class MyWidgetWrapper(DsgWidgetWrapper):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.placeholder = args[0]

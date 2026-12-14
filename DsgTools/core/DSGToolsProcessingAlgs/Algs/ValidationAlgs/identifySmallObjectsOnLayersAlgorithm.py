@@ -55,9 +55,7 @@ class IdentifySmallObjectsOnLayersAlgorithm(ValidationAlgorithm):
             description=self.tr("Minimum distance between layers"),
         )
         smallObjectsParam.setMetadata(
-            {
-                "widget_wrapper": "DsgTools.gui.ProcessingUI.smallObjectsOnLayersWrapper.SmallObjectsOnLayersWrapper"
-            }
+            {"widget_wrapper": {"widget_type": "dsgtools_small_objects_on_layers"}}
         )
         self.addParameter(smallObjectsParam)
         self.addParameter(
@@ -212,9 +210,7 @@ class ParameterDistanceBetweenLayersType(QgsProcessingParameterType):
         return ParameterSmallObjectsOnLayers(name)
 
     def metadata(self):
-        return {
-            "widget_wrapper": "DsgTools.gui.ProcessingUI.smallObjectsOnLayersWrapper.SmallObjectsOnLayersWrapper"
-        }
+        return {"widget_wrapper": {"widget_type": "dsgtools_small_objects_on_layers"}}
 
     def name(self):
         return QCoreApplication.translate("Processing", "Small Objects")
@@ -227,6 +223,14 @@ class ParameterDistanceBetweenLayersType(QgsProcessingParameterType):
             "Processing",
             "Identify small objects on layers (small lines, small first order lines, small areas, small holes).",
         )
+
+    def acceptedParameterTypes(self):
+        # nenhum parâmetro de modelo alimenta este tipo; sem o método, o
+        # modelador acusa NotImplementedError ao montar a lista de fontes
+        return []
+
+    def acceptedOutputTypes(self):
+        return []
 
 
 class ParameterSmallObjectsOnLayers(QgsProcessingParameterDefinition):

@@ -134,20 +134,14 @@ class CreateEditingGridAlgorithm(QgsProcessingAlgorithm):
 
         colorParameter = ParameterColor(self.COLOR, description=self.tr("Color"))
         colorParameter.setMetadata(
-            {
-                "widget_wrapper": "DsgTools.gui.ProcessingUI.colorWidgetWrapper.ColorWidgetWrapper"
-            }
+            {"widget_wrapper": {"widget_type": "dsgtools_color"}}
         )
         self.addParameter(colorParameter)
 
         fontParameter = ParameterFont(
             self.FONT, description=self.tr("Font of the label")
         )
-        fontParameter.setMetadata(
-            {
-                "widget_wrapper": "DsgTools.gui.ProcessingUI.fontWidgetWrapper.FontWidgetWrapper"
-            }
-        )
+        fontParameter.setMetadata({"widget_wrapper": {"widget_type": "dsgtools_font"}})
         self.addParameter(fontParameter)
 
         self.addParameter(
@@ -163,20 +157,14 @@ class CreateEditingGridAlgorithm(QgsProcessingAlgorithm):
         fontParameter = ParameterFont(
             self.FONT_LL, description=self.tr("Font of the LatLong label")
         )
-        fontParameter.setMetadata(
-            {
-                "widget_wrapper": "DsgTools.gui.ProcessingUI.fontWidgetWrapper.FontWidgetWrapper"
-            }
-        )
+        fontParameter.setMetadata({"widget_wrapper": {"widget_type": "dsgtools_font"}})
         self.addParameter(fontParameter)
 
         colorParameter = ParameterColor(
             self.COLOR_LL, description=self.tr("Lat Long Color")
         )
         colorParameter.setMetadata(
-            {
-                "widget_wrapper": "DsgTools.gui.ProcessingUI.colorWidgetWrapper.ColorWidgetWrapper"
-            }
+            {"widget_wrapper": {"widget_type": "dsgtools_color"}}
         )
         self.addParameter(colorParameter)
 
@@ -298,9 +286,7 @@ class ParameterFontType(QgsProcessingParameterType):
         return ParameterFont(name)
 
     def metadata(self):
-        return {
-            "widget_wrapper": "DsgTools.gui.ProcessingUI.fontWidgetWrapper.FontWidgetWrapper"
-        }
+        return {"widget_wrapper": {"widget_type": "dsgtools_font"}}
 
     def name(self):
         return QCoreApplication.translate("Processing", "Font Parameter")
@@ -310,6 +296,14 @@ class ParameterFontType(QgsProcessingParameterType):
 
     def description(self):
         return QCoreApplication.translate("Processing", "Font parameter.")
+
+    def acceptedParameterTypes(self):
+        # nenhum parâmetro de modelo alimenta este tipo; sem o método, o
+        # modelador acusa NotImplementedError ao montar a lista de fontes
+        return []
+
+    def acceptedOutputTypes(self):
+        return []
 
 
 class ParameterFont(QgsProcessingParameterDefinition):
@@ -349,9 +343,7 @@ class ParameterColorType(QgsProcessingParameterType):
         return ParameterColor(name)
 
     def metadata(self):
-        return {
-            "widget_wrapper": "DsgTools.gui.ProcessingUI.fontWidgetWrapper.ColorWidgetWrapper"
-        }
+        return {"widget_wrapper": {"widget_type": "dsgtools_color"}}
 
     def name(self):
         return QCoreApplication.translate("Processing", "Color Parameter")
@@ -361,6 +353,14 @@ class ParameterColorType(QgsProcessingParameterType):
 
     def description(self):
         return QCoreApplication.translate("Processing", "Color parameter.")
+
+    def acceptedParameterTypes(self):
+        # nenhum parâmetro de modelo alimenta este tipo; sem o método, o
+        # modelador acusa NotImplementedError ao montar a lista de fontes
+        return []
+
+    def acceptedOutputTypes(self):
+        return []
 
 
 class ParameterColor(QgsProcessingParameterDefinition):

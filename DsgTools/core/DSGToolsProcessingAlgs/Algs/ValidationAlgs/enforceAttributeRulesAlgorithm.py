@@ -74,9 +74,7 @@ class EnforceAttributeRulesAlgorithm(QgsProcessingAlgorithm):
             self.RULES_SET, description=self.tr("Attribute Rules Set")
         )
         attributeRulesSetter.setMetadata(
-            {
-                "widget_wrapper": "DsgTools.gui.ProcessingUI.enforceAttributeRulesWrapper.EnforceAttributeRulesWrapper"
-            }
+            {"widget_wrapper": {"widget_type": "dsgtools_enforce_attribute_rules"}}
         )
         self.addParameter(attributeRulesSetter)
 
@@ -356,9 +354,7 @@ class ParameterAttributeRulesSetType(QgsProcessingParameterType):
         return ParameterAttributeRulesSet(name)
 
     def metadata(self):
-        return {
-            "widget_wrapper": "DsgTools.gui.ProcessingUI.validationAttributeRulesWrapper.ValidationAttributeRulesWrapper"
-        }
+        return {"widget_wrapper": {"widget_type": "dsgtools_enforce_attribute_rules"}}
 
     def name(self):
         return QCoreApplication.translate("Processing", self.tr("Attribute Rules Set"))
@@ -371,6 +367,14 @@ class ParameterAttributeRulesSetType(QgsProcessingParameterType):
             "Processing",
             self.tr("Set of attribute rules. Used on Attribute Rules Checker."),
         )
+
+    def acceptedParameterTypes(self):
+        # nenhum parâmetro de modelo alimenta este tipo; sem o método, o
+        # modelador acusa NotImplementedError ao montar a lista de fontes
+        return []
+
+    def acceptedOutputTypes(self):
+        return []
 
 
 class ParameterAttributeRulesSet(QgsProcessingParameterDefinition):
