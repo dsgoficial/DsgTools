@@ -10,4 +10,5 @@ services:
     environment:
       - QT_QPA_PLATFORM=offscreen
       - QGIS_PREFIX_PATH=/usr
-      - PYTHONPATH=/usr/share/qgis/python/plugins
+      # sobrescreve o PYTHONPATH da imagem: o pacote qgis mora em /usr/share/qgis/python
+      - PYTHONPATH=/usr/share/qgis/python:/usr/share/qgis/python/plugins
