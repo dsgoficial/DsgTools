@@ -1,5 +1,7 @@
 # CHANGELOG
 
+## 5.5.0 - dev
+
 ## 5.4.0 - 2026-12-14
 
 Novas Funcionalidades:
