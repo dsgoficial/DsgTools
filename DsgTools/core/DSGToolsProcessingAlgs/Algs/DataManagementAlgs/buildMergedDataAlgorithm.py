@@ -63,9 +63,7 @@ class BuildMergedDataWithFieldRefactorAlgorithm(ValidationAlgorithm):
             self.LAYERS_CONFIG, description=self.tr("Layers configuration")
         )
         layersConfigSetter.setMetadata(
-            {
-                "widget_wrapper": "DsgTools.gui.ProcessingUI.buildMergedDataWrapper.BuildMergedDataWrapper"
-            }
+            {"widget_wrapper": {"widget_type": "dsgtools_build_merged_data"}}
         )
         self.addParameter(layersConfigSetter)
 
@@ -362,7 +360,7 @@ class ParameterLayersConfigType(QgsProcessingParameterType):
         return ParameterLayersConfig(name)
 
     def metadata(self):
-        return {"widget_wrapper": "BuildMergedDataWrapper.BuildMergedDataWrapper"}
+        return {"widget_wrapper": {"widget_type": "dsgtools_build_merged_data"}}
 
     def name(self):
         return QCoreApplication.translate("Processing", "Layers Configuration")
@@ -374,6 +372,14 @@ class ParameterLayersConfigType(QgsProcessingParameterType):
         return QCoreApplication.translate(
             "Processing", "Configuration for layers with class index."
         )
+
+    def acceptedParameterTypes(self):
+        # nenhum parâmetro de modelo alimenta este tipo; sem o método, o
+        # modelador acusa NotImplementedError ao montar a lista de fontes
+        return []
+
+    def acceptedOutputTypes(self):
+        return []
 
 
 class ParameterLayersConfig(QgsProcessingParameterDefinition):

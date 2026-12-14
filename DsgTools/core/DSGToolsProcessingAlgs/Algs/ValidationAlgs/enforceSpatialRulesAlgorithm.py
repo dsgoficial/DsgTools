@@ -60,9 +60,7 @@ class EnforceSpatialRulesAlgorithm(ValidationAlgorithm):
             self.RULES_SET, description=self.tr("Spatial rules set")
         )
         spatialRulesSetter.setMetadata(
-            {
-                "widget_wrapper": "DsgTools.gui.ProcessingUI.enforceSpatialRuleWrapper.EnforceSpatialRuleWrapper"
-            }
+            {"widget_wrapper": {"widget_type": "dsgtools_enforce_spatial_rules"}}
         )
         self.addParameter(spatialRulesSetter)
 
@@ -234,9 +232,7 @@ class ParameterSpatialRulesSetType(QgsProcessingParameterType):
         return ParameterSpatialRulesSet(name)
 
     def metadata(self):
-        return {
-            "widget_wrapper": "DsgTools.gui.ProcessingUI.enforceSpatialRuleWrapper.EnforceSpatialRuleWrapper"
-        }
+        return {"widget_wrapper": {"widget_type": "dsgtools_enforce_spatial_rules"}}
 
     def name(self):
         return QCoreApplication.translate("Processing", "Spatial Rules Set")
@@ -248,6 +244,14 @@ class ParameterSpatialRulesSetType(QgsProcessingParameterType):
         return QCoreApplication.translate(
             "Processing", "Set of spatial rules. Used on Spatial Rules Checker."
         )
+
+    def acceptedParameterTypes(self):
+        # nenhum parâmetro de modelo alimenta este tipo; sem o método, o
+        # modelador acusa NotImplementedError ao montar a lista de fontes
+        return []
+
+    def acceptedOutputTypes(self):
+        return []
 
 
 class ParameterSpatialRulesSet(QgsProcessingParameterDefinition):

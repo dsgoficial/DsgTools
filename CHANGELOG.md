@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 5.4.1 - 2026-12-14
+
+Correções de bug:
+
+- Corrige o carregamento do plugin no QGIS 4.4, que falhava ao iniciar com "No module named 'processing.gui.wrappers'" e, corrigido esse, com "No module named 'processing.modeler'": o QGIS 4.4 removeu esses módulos do Processing. Os widgets próprios dos parâmetros (hierarquia de snap, regras espaciais e de atributo, conversão de banco, configuração de camadas, distância entre camadas, objetos pequenos, cor, fonte, grupo de camadas e senha) passam a ser registrados no registro de widgets do Processing, que vale do QGIS 4.0 ao 4.4, no diálogo do algoritmo, no processamento em lote e no modelador. A pasta de modelos da barra de validação e do workflow e a abertura do modelo exportado no designer de modelos usam a API do QGIS 4.4 quando ela existe;
+
 ## 5.4.0 - 2026-12-14
 
 Novas Funcionalidades:

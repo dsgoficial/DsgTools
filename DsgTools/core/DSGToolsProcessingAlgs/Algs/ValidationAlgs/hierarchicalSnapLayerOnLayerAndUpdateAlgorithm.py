@@ -60,9 +60,7 @@ class HierarchicalSnapLayerOnLayerAndUpdateAlgorithm(ValidationAlgorithm):
             self.SNAP_HIERARCHY, description=self.tr("Snap hierarchy")
         )
         hierarchy.setMetadata(
-            {
-                "widget_wrapper": "DsgTools.gui.ProcessingUI.snapHierarchyWrapper.SnapHierarchyWrapper"
-            }
+            {"widget_wrapper": {"widget_type": "dsgtools_snap_hierarchy"}}
         )
         self.addParameter(hierarchy)
 
@@ -492,9 +490,7 @@ class ParameterSnapHierarchyType(QgsProcessingParameterType):
         return ParameterSnapHierarchy(name)  # mudar
 
     def metadata(self):
-        return {
-            "widget_wrapper": "DsgTools.gui.ProcessingUI.snapHierarchyWrapper.SnapHierarchyWrapper"
-        }  # mudar
+        return {"widget_wrapper": {"widget_type": "dsgtools_snap_hierarchy"}}  # mudar
 
     def name(self):
         return QCoreApplication.translate("Processing", "Snap Hierarchy")
@@ -507,6 +503,14 @@ class ParameterSnapHierarchyType(QgsProcessingParameterType):
             "Processing",
             "An hierarchical snapping type. Used in the Hierarchical Snap Layer on Layer algorithm.",
         )
+
+    def acceptedParameterTypes(self):
+        # nenhum parâmetro de modelo alimenta este tipo; sem o método, o
+        # modelador acusa NotImplementedError ao montar a lista de fontes
+        return []
+
+    def acceptedOutputTypes(self):
+        return []
 
 
 class ParameterSnapHierarchy(QgsProcessingParameterDefinition):

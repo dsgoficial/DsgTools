@@ -128,6 +128,10 @@ class DsgTools(object):
         if self.provider is not None:
             QgsApplication.processingRegistry().removeProvider(self.provider)
             self.provider = None
+        if self.iface is not None:
+            from .gui.ProcessingUI.dsgWidgetWrapper import unregisterWidgetFactories
+
+            unregisterWidgetFactories()
         self.dsgTools = None
 
     def initGui(self):
@@ -205,3 +209,8 @@ class DsgTools(object):
         if self.provider is None:
             self.provider = DSGToolsProcessingAlgorithmProvider()
             QgsApplication.processingRegistry().addProvider(self.provider)
+        if self.iface is not None:
+            # os widgets próprios dos parâmetros; sem interface não há diálogo
+            from .gui.ProcessingUI.dsgWidgetWrapper import registerWidgetFactories
+
+            registerWidgetFactories()

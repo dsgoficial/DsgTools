@@ -21,7 +21,7 @@ import os
 from shutil import copy
 
 import processing
-from processing.modeler.ModelerUtils import ModelerUtils
+from DsgTools.gui.ProcessingUI.modelerCompat import defaultModelFolder
 from qgis.core import (
     QgsProject,
     QgsMapLayer,
@@ -55,7 +55,7 @@ class DataValidationTool(QWidget, FORM_CLASS):
     __dsgToolsModelPath__ = os.path.join(
         os.path.dirname(__file__), "..", "..", "..", "..", "core", "Misc", "QGIS_Models"
     )
-    __qgisModelPath__ = ModelerUtils.modelsFolders()[0]
+    __qgisModelPath__ = defaultModelFolder()
     modelAdded = pyqtSignal(str)
     modelRemoved = pyqtSignal(str)
 

@@ -31,8 +31,8 @@ from qgis.PyQt.QtWidgets import (
     QVBoxLayout,
     QMessageBox,
 )
-from processing.gui.wrappers import (
-    WidgetWrapper,
+from DsgTools.gui.ProcessingUI.dsgWidgetWrapper import (
+    DsgWidgetWrapper,
     DIALOG_STANDARD,
     DIALOG_MODELER,
     DIALOG_BATCH,
@@ -43,15 +43,13 @@ from DsgTools.gui.CustomWidgets.OrderedPropertyWidgets.orderedTableWidget import
 )
 
 
-class DistanceBetweenLayersWrapper(WidgetWrapper):
+class DistanceBetweenLayersWrapper(DsgWidgetWrapper):
     __DISTANCE_VERSION = 0.2
 
     def __init__(self, *args, **kwargs):
         self.layerAIndex, self.layerBIndex = 0, 1
         self.distanceIndex = 2
         super(DistanceBetweenLayersWrapper, self).__init__(*args, **kwargs)
-        self.messageBar = QgsMessageBar(self.panel)
-        self.panel.resizeEvent = self.resizeEvent
         self._lastError = ""
 
     def resizeEvent(self, e):
@@ -185,6 +183,8 @@ class DistanceBetweenLayersWrapper(WidgetWrapper):
         self.panel.otw.extension = ".json"
         self.panel.otw.fileType = self.tr("JSON file")
         self.panel.otw.setMetadata({"version": self.__DISTANCE_VERSION})
+        self.messageBar = QgsMessageBar(self.panel)
+        self.panel.resizeEvent = self.resizeEvent
         return self.panel
 
     def parentLayerChanged(self, layer=None):
