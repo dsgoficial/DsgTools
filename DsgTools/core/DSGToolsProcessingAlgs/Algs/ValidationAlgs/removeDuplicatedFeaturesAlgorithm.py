@@ -113,6 +113,10 @@ class RemoveDuplicatedFeaturesAlgorithm(ValidationAlgorithm):
             attributeBlackList=attributeBlackList,
             excludePrimaryKeys=ignorePK,
             ignoreVirtualFields=ignoreVirtual,
+            # duplicada é geometria e atributos iguais, como no
+            # identifyduplicatedfeatures: sem isto, apagava feições que só
+            # dividiam a geometria
+            useAttributes=True,
             feedback=multiStepFeedback,
         )
         multiStepFeedback.setCurrentStep(1)

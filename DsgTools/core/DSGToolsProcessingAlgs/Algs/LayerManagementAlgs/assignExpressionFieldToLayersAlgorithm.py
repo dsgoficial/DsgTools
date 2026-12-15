@@ -96,7 +96,8 @@ class AssignExpressionFieldToLayersAlgorithm(QgsProcessingAlgorithm):
         return {self.OUTPUT: [i.id() for i in inputLyrList]}
 
     def loadExpressionFieldFromJSONFile(self, inputJSONFile, inputLyrList, feedback):
-        inputJSONData = json.load(inputJSONFile)
+        with open(inputJSONFile, encoding="utf-8") as arquivo:
+            inputJSONData = json.load(arquivo)
         self.loadExpressionFieldFromJSONData(inputJSONData, inputLyrList, feedback)
 
     def loadExpressionFieldFromJSONData(self, inputJSONData, inputLyrList, feedback):
@@ -116,7 +117,10 @@ class AssignExpressionFieldToLayersAlgorithm(QgsProcessingAlgorithm):
             layerIdx = layerNames.index(layerTableName(lyr))
 
             for field in inputJSONData[layerIdx]["atributos"]:
-                if lyr.fields().indexOf(field["nome"]) < 0 or not field["valor"]:
+                # campo de expressão é campo novo: com o nome de um que já existe
+                # o QGIS não cria nada (e a condição estava invertida, pulando
+                # justamente os novos)
+                if lyr.fields().indexOf(field["nome"]) >= 0 or not field["valor"]:
                     continue
                 lyr.addExpressionField(
                     field["valor"], QgsField(field["nome"], QMetaType.Type.QString)

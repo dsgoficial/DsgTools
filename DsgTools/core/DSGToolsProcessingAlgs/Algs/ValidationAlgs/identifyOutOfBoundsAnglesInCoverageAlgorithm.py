@@ -178,7 +178,12 @@ class IdentifyOutOfBoundsAnglesInCoverageAlgorithm(ValidationAlgorithm):
 
         multiStepFeedback.setCurrentStep(currentStep)
         multiStepFeedback.setProgressText(self.tr("Building node angle dict"))
-        nodeAngleDict = self.buildNodeAngleDict(cleanedLyr, feedback=multiStepFeedback)
+        # os segmentos antes do corte entram também: num espigão a linha volta
+        # por cima de si mesma, o corte funde ida e volta e o vértice do
+        # espigão (ângulo 0) ficava com um vizinho só, fora da avaliação
+        nodeAngleDict = self.buildNodeAngleDict(
+            cleanedLyr, feedback=multiStepFeedback, extraSegments=splitSegments
+        )
 
         currentStep += 1
         multiStepFeedback.setCurrentStep(currentStep)
@@ -189,8 +194,11 @@ class IdentifyOutOfBoundsAnglesInCoverageAlgorithm(ValidationAlgorithm):
 
         return {self.FLAGS: self.flag_id}
 
-    def buildNodeAngleDict(self, splitSegments, feedback=None):
+    def buildNodeAngleDict(self, splitSegments, feedback=None, extraSegments=None):
         nodeAngleDict = defaultdict(set)
+        if extraSegments is not None:
+            for feat in extraSegments.getFeatures():
+                self.addSegmentToNodeAngleDict(feat.geometry(), nodeAngleDict)
         # nodeAngleDict = dict()
         nFeats = splitSegments.featureCount()
         if nFeats == 0:
@@ -206,23 +214,7 @@ class IdentifyOutOfBoundsAnglesInCoverageAlgorithm(ValidationAlgorithm):
         for current, feat in enumerate(splitSegments.getFeatures()):
             if feedback is not None and feedback.isCanceled():
                 break
-            geom = feat.geometry()
-            if geom.isNull():
-                continue
-            t = (
-                geom.asPolyline()
-                if not geom.isMultipart()
-                else geom.asMultiPolyline()[0]
-            )
-            if len(t) != 2:
-                continue
-            p1, p2 = t
-            geom1 = QgsGeometry.fromPointXY(p1)
-            wkb1 = geom1.asWkb()
-            geom2 = QgsGeometry.fromPointXY(p2)
-            wkb2 = geom2.asWkb()
-            nodeAngleDict[wkb1].add(wkb2)
-            nodeAngleDict[wkb2].add(wkb1)
+            self.addSegmentToNodeAngleDict(feat.geometry(), nodeAngleDict)
             if feedback is not None:
                 multiStepFeedback.setProgress(current * 100 / nFeats)
 
@@ -252,6 +244,17 @@ class IdentifyOutOfBoundsAnglesInCoverageAlgorithm(ValidationAlgorithm):
                 multiStepFeedback.setProgress(current * 100 / nItems)
         return nodeAngleDict
 
+    def addSegmentToNodeAngleDict(self, geom, nodeAngleDict):
+        if geom.isNull():
+            return
+        t = geom.asPolyline() if not geom.isMultipart() else geom.asMultiPolyline()[0]
+        if len(t) != 2 or t[0] == t[1]:
+            return
+        wkb1 = QgsGeometry.fromPointXY(t[0]).asWkb()
+        wkb2 = QgsGeometry.fromPointXY(t[1]).asWkb()
+        nodeAngleDict[wkb1].add(wkb2)
+        nodeAngleDict[wkb2].add(wkb1)
+
     def computeSmallAnglesInCoverage(self, nodeAngleDict, tol, feedback=None):
         flagWkbSet = set()
         nIntersections = len(nodeAngleDict)
@@ -271,7 +274,9 @@ class IdentifyOutOfBoundsAnglesInCoverageAlgorithm(ValidationAlgorithm):
                     p1.x(), p1.y(), p2.x(), p2.y(), p3.x(), p3.y()
                 )
                 vertexAngle = abs(math.degrees(angle))
-                # vertexAngle = vertexAngle if vertexAngle < 180 else 360 - vertexAngle
+                # o ângulo vem orientado, de 0 a 360: o menor dos dois lados é o
+                # que conta, senão um ângulo agudo só é visto numa das ordens
+                vertexAngle = min(vertexAngle, 360 - vertexAngle)
                 if vertexAngle < tol:
                     flagWkbSet.add(wkb2)
                     break

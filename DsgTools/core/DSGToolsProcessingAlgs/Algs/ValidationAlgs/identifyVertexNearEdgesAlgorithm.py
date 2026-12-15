@@ -114,7 +114,9 @@ class IdentifyVertexNearEdgesAlgorithm(ValidationAlgorithm):
             if feedback.isCanceled():
                 break
             for vertexWkt, flagDict in vertexDict.items():
-                edgeText = ", ".join([edge.asWkt() for edge in flagDict["edges"]])
+                # em ordem: as arestas vêm de um conjunto, e o texto mudava entre
+                # execuções
+                edgeText = ", ".join(sorted(edge.asWkt() for edge in flagDict["edges"]))
                 flagText = self.tr(
                     "Vertex {vertex_geom} from feature {feat_id} layer {lyr_name} is near edge(s) {edge_text}."
                 ).format(

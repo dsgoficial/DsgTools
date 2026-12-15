@@ -420,8 +420,10 @@ class ValidationString(QgsProcessingParameterString):
         super().__init__(name, description)
 
     def checkValueIsAcceptable(self, value, context=None):
-        if re.match(r"^[a-zA-ZÀ-ÖØ-öø-ÿ\s]+$", value):
-            return True
+        # tem de devolver bool: None faz o SIP abortar o QGIS
+        return isinstance(value, str) and bool(
+            re.match(r"^[a-zA-ZÀ-ÖØ-öø-ÿ\s]+$", value)
+        )
 
 
 class ValidationPlate(QgsProcessingParameterString):
@@ -435,8 +437,10 @@ class ValidationPlate(QgsProcessingParameterString):
         super().__init__(name, description)
 
     def checkValueIsAcceptable(self, value, context=None):
-        if re.match(r"([a-zA-Z]{3}-?\d[a-zA-Z0-9]\d{2})(?:$)", value):
-            return True
+        # tem de devolver bool: None faz o SIP abortar o QGIS
+        return isinstance(value, str) and bool(
+            re.match(r"([a-zA-Z]{3}-?\d[a-zA-Z0-9]\d{2})(?:$)", value)
+        )
 
 
 class ValidationDate(QgsProcessingParameterString):
@@ -450,8 +454,10 @@ class ValidationDate(QgsProcessingParameterString):
         super().__init__(name, description, defaultValue)
 
     def checkValueIsAcceptable(self, value, context=None):
-        if re.match(
-            r"20\d\d-(?:0[1-9]|1[0-2])-(?:[0-2]\d|3[01]) (?:[01]\d|2[0-3]):[0-5]\d",
-            value,
-        ):
-            return True
+        # tem de devolver bool: None faz o SIP abortar o QGIS
+        return isinstance(value, str) and bool(
+            re.match(
+                r"20\d\d-(?:0[1-9]|1[0-2])-(?:[0-2]\d|3[01]) (?:[01]\d|2[0-3]):[0-5]\d",
+                value,
+            )
+        )

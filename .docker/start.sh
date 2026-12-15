@@ -10,7 +10,8 @@ echo "Imagem: $(docker inspect -f '{{.Config.Image}}' dsgtools-testing-env)"
 # pelo apt, e não pelo pip: o python do sistema recusa pip fora de venv (PEP 668)
 docker exec -t dsgtools-testing-env sh -c "apt-get update -qq && \
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-  python3-networkx python3-numpy python3-scipy python3-psycopg2 python3-shapely python3-yaml"
+  python3-networkx python3-numpy python3-scipy python3-psycopg2 python3-shapely python3-yaml \
+  python3-coverage"
 
 # diagnóstico: onde a imagem põe o pacote qgis e o plugin Processing
 docker exec -t dsgtools-testing-env sh -c \

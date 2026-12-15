@@ -538,6 +538,9 @@ class TerrainModel:
             Dict[int, TerrainSlice]: Dictionary of TerrainSlice objects keyed by polygon ID.
         """
         polygonBandDict = dict()
+        # sem polígono de banda não há pontos a juntar: o grafo do terreno
+        # confere este atributo antes de usá-lo
+        self.contoursMiddlePointsJoinnedByPolygonBand = None
         nPolygons = self.terrainPolygonLayer.featureCount()
         if nPolygons == 0:
             return polygonBandDict
@@ -838,6 +841,8 @@ class TerrainModel:
         )
         if multiStepFeedback is not None:
             multiStepFeedback.setCurrentStep(0)
+        if self.contoursMiddlePointsJoinnedByPolygonBand is None:
+            return G
         featCount = self.contoursMiddlePointsJoinnedByPolygonBand.featureCount()
         if featCount == 0:
             return G

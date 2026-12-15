@@ -35,6 +35,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       QGIS_IMAGE: qgis/qgis:4.4
+      # mede a cobertura do provider só aqui, para não alongar o check obrigatório
+      DSG_COVERAGE: 1
     defaults:
       run:
         working-directory: .docker
@@ -47,6 +49,16 @@ jobs:
         run: ./start.sh
       - name: Tests
         run: ./exec.sh
+      - name: Coverage summary
+        if: always()
+        run: cat ../.coverage-report/resumo.md >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-provider-html
+          path: .coverage-report/html
+          if-no-files-found: ignore
       - name: Stop the environment
         if: always()
         run: ./stop.sh

@@ -380,7 +380,7 @@ def evaluateStreamOrder(G: Any, feedback: Optional[QgsFeedback] = None) -> Any:
         for node in G.nodes
         if G.degree(node) == 1 and len(list(G.successors(node))) > 0
     )
-    stepSize = 100 / len(G.edges)
+    stepSize = 100 / len(G.edges) if len(G.edges) else 0
     current = 0
     G_copy = G.copy()
     visitedNodes = set()

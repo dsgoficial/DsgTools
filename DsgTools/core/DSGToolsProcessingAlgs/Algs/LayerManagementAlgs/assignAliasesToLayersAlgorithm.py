@@ -103,7 +103,8 @@ class AssignAliasesToLayersAlgorithm(QgsProcessingAlgorithm):
         return {self.OUTPUT: [i.id() for i in inputLyrList]}
 
     def loadAliasFromJSONFile(self, inputJSONFile, inputLyrList, feedback):
-        inputJSONData = json.load(inputJSONFile)
+        with open(inputJSONFile, encoding="utf-8") as arquivo:
+            inputJSONData = json.load(arquivo)
         self.loadAliasFromJSONData(inputJSONData, inputLyrList, feedback)
 
     def loadAliasFromJSONData(self, inputJSONData, inputLyrList, feedback):
@@ -130,7 +131,8 @@ class AssignAliasesToLayersAlgorithm(QgsProcessingAlgorithm):
             if len(attributeAlias) > 0:
                 for attr in attributeAlias:
                     idx = lyr.fields().indexOf(attr["nome"])
-                    if not (idx > 0):
+                    # índice 0 é campo válido (antes ficava sem apelido)
+                    if idx < 0:
                         continue
                     oldEditor = (
                         QgsEditorWidgetSetup(lyr.editorWidgetSetup(idx))

@@ -195,6 +195,10 @@ class CreateFramesWithConstraintAlgorithm(QgsProcessingAlgorithm):
         (output_sink, output_sink_id) = self.parameterAsSink(
             parameters, self.OUTPUT, context, fields, QgsWkbTypes.Type.Polygon, crs
         )
+        if inputLyr.extent().isEmpty():
+            # camada sem feição não tem extensão a cobrir, e reprojetar a
+            # extensão vazia falha
+            return {self.OUTPUT: output_sink_id}
         featureList = []
         coordinateTransformer = QgsCoordinateTransform(
             QgsCoordinateReferenceSystem(crs.geographicCrsAuthId()),

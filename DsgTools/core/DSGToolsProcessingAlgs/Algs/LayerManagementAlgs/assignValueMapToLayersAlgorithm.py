@@ -26,6 +26,7 @@ from qgis.core import (
     QgsEditorWidgetSetup,
     QgsProcessing,
     QgsProcessingAlgorithm,
+    QgsProcessingException,
     QgsProcessingOutputMultipleLayers,
     QgsProcessingParameterFile,
     QgsProcessingParameterMultipleLayers,
@@ -88,9 +89,7 @@ class AssignValueMapToLayersAlgorithm(QgsProcessingAlgorithm):
                 layerTableName(lyr) in layerValueMaps
                 and len(layerValueMaps[layerTableName(lyr)]) > 0
             ):
-                self.loadLayerValueMap(
-                    lyr, layerValueMaps[layerTableName(lyr)]
-                )
+                self.loadLayerValueMap(lyr, layerValueMaps[layerTableName(lyr)])
             feedback.setProgress(current * stepSize)
 
         return {self.OUTPUT: [lyr.id() for lyr in inputLyrList]}
@@ -102,11 +101,16 @@ class AssignValueMapToLayersAlgorithm(QgsProcessingAlgorithm):
         """
         rules_path = parameters[self.VALUE_MAP_FILE]
         rules_text = parameters[self.VALUE_MAP]
+        rules_input = None
         if rules_path and rules_path != ".json":
             with open(rules_path, "r") as f:
                 rules_input = json.load(f)
         if rules_text and rules_text != "{}":
             rules_input = json.loads(rules_text)
+        if rules_input is None:
+            raise QgsProcessingException(
+                self.tr("Provide the value map as a JSON file or as text.")
+            )
         return rules_input
 
     def loadLayerValueMap(self, lyr, valueMap):

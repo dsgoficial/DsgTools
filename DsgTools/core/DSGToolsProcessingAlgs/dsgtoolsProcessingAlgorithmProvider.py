@@ -521,8 +521,6 @@ from DsgTools.core.DSGToolsProcessingAlgs.Algs.ValidationAlgs.identifySmallPolyg
     IdentifySmallPolygonsAlgorithm,
 )
 
-# from DsgTools.core.DSGToolsProcessingAlgs.Algs.OtherAlgs.multipleOutputUnitTestAlgorithm import \
-#     MultipleOutputUnitTestAlgorithm
 from DsgTools.core.DSGToolsProcessingAlgs.Algs.ValidationAlgs.identifyTerrainModelErrorsAlgorithm import (
     IdentifyTerrainModelErrorsAlgorithm,
 )
@@ -620,8 +618,6 @@ from DsgTools.core.DSGToolsProcessingAlgs.Algs.OtherAlgs.createGridAlongLineAlgo
     CreateGridAlongLineAlgorithm,
 )
 
-# from DsgTools.core.DSGToolsProcessingAlgs.Algs.OtherAlgs.singleOutputUnitTestAlgorithm import SingleOutputUnitTestAlgorithm
-
 
 class DSGToolsProcessingAlgorithmProvider(QgsProcessingProvider):
     """
@@ -689,7 +685,6 @@ class DSGToolsProcessingAlgorithmProvider(QgsProcessingProvider):
             RuleStatisticsAlgorithm(),
             MatchAndApplyQmlStylesToLayersAlgorithm(),
             ApplyStylesFromDatabaseToLayersAlgorithm(),
-            # SingleOutputUnitTestAlgorithm(),
             ExportToMemoryLayer(),
             AssignCustomFormAndFormatRulesToLayersAlgorithm(),
             AssignValueMapToLayersAlgorithm(),
@@ -708,7 +703,6 @@ class DSGToolsProcessingAlgorithmProvider(QgsProcessingProvider):
             IdentifyUnsharedVertexOnIntersectionsAlgorithm(),
             SetFreeHandToolParametersAlgorithm(),
             BuildPolygonsFromCenterPointsAndBoundariesAlgorithm(),
-            # MultipleOutputUnitTestAlgorithm(),
             IdentifyTerrainModelErrorsAlgorithm(),
             CreateFramesWithConstraintAlgorithm(),
             IdentifyAnglesInInvalidRangeAlgorithm(),

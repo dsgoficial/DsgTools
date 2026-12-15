@@ -96,7 +96,8 @@ class AssignConditionalStyleToLayersAlgorithm(QgsProcessingAlgorithm):
         return {self.OUTPUT: [i.id() for i in inputLyrList]}
 
     def loadConditionalStyleFromJSONFile(self, inputJSONFile, inputLyrList, feedback):
-        inputJSONData = json.load(inputJSONFile)
+        with open(inputJSONFile, encoding="utf-8") as arquivo:
+            inputJSONData = json.load(arquivo)
         self.loadConditionalStyleFromJSONData(inputJSONData, inputLyrList, feedback)
 
     def loadConditionalStyleFromJSONData(self, inputJSONData, inputLyrList, feedback):

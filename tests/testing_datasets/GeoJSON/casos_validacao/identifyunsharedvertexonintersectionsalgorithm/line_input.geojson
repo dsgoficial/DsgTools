@@ -1,0 +1,1 @@
+{"type": "FeatureCollection", "name": "line_input", "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:OGC:1.3:CRS84"}}, "features": [{"type": "Feature", "properties": {}, "geometry": {"type": "LineString", "coordinates": [[0.0370896, 0.8534112], [-0.0475059, 0.6532067], [-0.073392, 0.2471789], [0.0200925, -0.5120279]]}}]}

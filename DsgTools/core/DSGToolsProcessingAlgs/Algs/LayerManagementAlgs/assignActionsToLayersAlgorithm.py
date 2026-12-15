@@ -95,7 +95,8 @@ class AssignActionsToLayersAlgorithm(QgsProcessingAlgorithm):
         return {self.OUTPUT: [i.id() for i in inputLyrList]}
 
     def loadActionsFromJSONFile(self, inputJSONFile, inputLyrList, feedback):
-        inputJSONData = json.load(inputJSONFile)
+        with open(inputJSONFile, encoding="utf-8") as arquivo:
+            inputJSONData = json.load(arquivo)
         self.loadActionsFromJSONData(inputJSONData, inputLyrList, feedback)
 
     def loadActionsFromJSONData(self, inputJSONData, inputLyrList, feedback):

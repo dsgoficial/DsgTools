@@ -10,6 +10,19 @@ Correções de bug:
 - Desagregar geometrias (Deaggregate Geometries) volta a apagar as feições sem geometria, que deixara de remover na 4.13.52;
 - Algoritmos que passam a mesma camada em dois parâmetros de um algoritmo do Processing (como linhas cortadas por elas mesmas) recebiam duas cópias distintas, e o algoritmo as tratava como camadas diferentes;
 - Identificar feições duplicadas e geometrias duplicadas (Identify Duplicated Features / Geometries) listam os ids de cada grupo em ordem, que antes variava entre execuções;
+- Algoritmos que chamam outro algoritmo para editar uma camada no lugar (snap, junção de linhas) perdiam a edição quando a camada não estava no projeto, como as camadas intermediárias: o Processing recebia uma cópia. Snap ancorado (Anchored Snapper) não mudava nada, e Desconstruir polígonos (Unbuild Polygons) não juntava os contornos;
+- Remover feições duplicadas (Remove Duplicated Features) apagava feições que só dividiam a geometria, com atributos diferentes; passa a exigir geometria e atributos iguais, como a identificação;
+- Identificar ângulos fora do limite na cobertura (Identify Out Of Bounds Angles In Coverage) dependia do sentido em que o ângulo era medido e não apontava os espigões (ângulo de 0°);
+- Identificar vértices próximos de arestas (Identify Vertex Near Edges) escrevia as arestas da flag em ordem que variava entre execuções;
+- Carregar rastreador (Load Tracker) derrubava o QGIS ao validar os parâmetros;
+- Snap ancorado (Anchored Snapper) parava em toda execução no QGIS 4;
+- Estender linhas até a moldura (Extend Lines To Geographic Bounds) parava com "Incomplete expression" quando nenhuma ou só uma linha tinha ponta perto da moldura;
+- Atribuir filtro e filtro por retângulo envolvente (Assign Filter / Assign Bounding Box Filter), nos modos E e OU, juntavam o filtro novo ao antigo sem parênteses: um OR do filtro antigo escapava do AND novo;
+- Atribuir apelidos (Assign Aliases) não aplicava o apelido ao primeiro campo da camada;
+- Atribuir campo de expressão (Assign Expression Field) pulava justamente os campos novos e só tentava os que já existiam;
+- Ações, apelidos, estilo condicional, valor padrão e campo de expressão (Assign Actions / Aliases / Conditional Style / Default Field Value / Expression Field) paravam ao ler as regras de arquivo JSON;
+- Com entrada vazia, deixam de parar com erro de Python: identificar laços e problemas de fluxo de drenagem, corrigir fluxo de drenagem, ordem dos rios (Stream Order), erros do modelo de terreno, molduras com restrição (Create Frames With Constraint), calculadora de PEC, validar rastreador e as regras de formulário (Assign Custom Form And Format Rules). Estatística de regras e mapa de valores sem regras informadas recusam com mensagem; os modos de formulário customizado, que nunca foram terminados, recusam com mensagem em vez de parar;
+- Remove do código os algoritmos que nunca foram registrados no provider (sapLoadLayers, fixNetwork, identifyInvalidSpatialRelationship e os dois de teste unitário);
 
 ## 5.4.1 - 2026-12-14
 

@@ -28,6 +28,7 @@ It is supposed to be run through QGIS with DSGTools installed.
 """
 
 import os
+from collections import Counter
 import sys
 import warnings
 from osgeo import ogr
@@ -44,6 +45,8 @@ from qgis.core import (
     QgsCoordinateReferenceSystem,
     QgsFeature,
     QgsGeometry,
+    QgsPointXY,
+    QgsSpatialIndex,
 )
 
 from qgis.testing import unittest
@@ -102,14 +105,6 @@ class Tester(unittest.TestCase):
             ).readlines()
         ]
 
-    def readSpatiaLite(self, path):
-        """
-        Reads a SpatiaLite database and gets its vector layers via OGR.
-        :param path: (str) path to the SpatiaLite database.
-        :return: (dict) map to the SpatiaLite database's layers.
-        """
-        return CamadasSobDemanda(path)
-
     def readGeopackage(self, path):
         """
         Reads a Geopackage database.
@@ -141,26 +136,8 @@ class Tester(unittest.TestCase):
                         be given.
         :return: (dict) a map from layer name to vector layer read from database.
         """
-        spatiaLitePaths = os.path.join(
-            self.CURRENT_PATH, "testing_datasets", "SpatiaLite"
-        )
-        gpkgPaths = os.path.join(self.CURRENT_PATH, "testing_datasets", "Geopackage")
         geojsonPaths = os.path.join(self.CURRENT_PATH, "testing_datasets", "GeoJSON")
         datasets = {
-            "sqlite": {
-                "banco_capacitacao": os.path.join(
-                    spatiaLitePaths, "banco_capacitacao.sqlite"
-                )
-            },
-            "gpkg": {
-                "testes_wgs84": os.path.join(gpkgPaths, "testes_wgs84.gpkg"),
-                "testes_sirgas2000_23s": os.path.join(
-                    gpkgPaths, "testes_sirgas2000_23s.gpkg"
-                ),
-                "test_dataset_unbuild_polygons": os.path.join(
-                    gpkgPaths, "test_dataset_unbuild_polygons.gpkg"
-                ),
-            },
             "geojson": {
                 "land_cover_layers": os.path.join(geojsonPaths, "land_cover_layers"),
                 "terrain_model_layers": os.path.join(
@@ -184,14 +161,23 @@ class Tester(unittest.TestCase):
                     geojsonPaths, "enforce_attribute_rules"
                 ),
                 "polygon_sliver": os.path.join(geojsonPaths, "polygon_sliver"),
+                "identify_dangles": os.path.join(geojsonPaths, "identify_dangles"),
+                "identify_loops": os.path.join(geojsonPaths, "identify_loops"),
+                "fix_drainage_flow": os.path.join(geojsonPaths, "fix_drainage_flow"),
+                "merge_lines_test_1": os.path.join(
+                    geojsonPaths, "merge_lines", "test_1"
+                ),
             },
         }
         # switch-case for dataset reading
         funcs = {
-            "sqlite": lambda ds: self.readSpatiaLite(datasets["sqlite"][ds]),
-            "gpkg": lambda ds: self.readGeopackage(datasets["gpkg"][ds]),
             "geojson": lambda ds: self.readGeojson(datasets["geojson"][ds]),
         }
+        # recortes pequenos, uma pasta por algoritmo em casos_validacao/
+        if dataset.startswith("casos_validacao/"):
+            datasets["geojson"][dataset] = os.path.join(
+                geojsonPaths, *dataset.split("/")
+            )
         layers = dict()
         if driver in datasets and dataset in datasets[driver]:
             key = "{driver}:{dataset}".format(driver=driver, dataset=dataset)
@@ -355,8 +341,8 @@ class Tester(unittest.TestCase):
                     "IGNORE_PK_FIELDS": True,
                     "IGNORE_VIRTUAL_FIELDS": True,
                     "INPUT": self.getInputLayers(
-                        "sqlite",
-                        "banco_capacitacao",
+                        "geojson",
+                        "casos_validacao/identifyduplicatedfeatures",
                         ["cb_rel_ponto_cotado_altimetrico_p"],
                     )[0],
                     "SELECTED": False,
@@ -367,8 +353,8 @@ class Tester(unittest.TestCase):
                     "__comment": "'Normal' test: checks if it works.",
                     "FLAGS": "memory:",
                     "INPUT": self.getInputLayers(
-                        "sqlite",
-                        "banco_capacitacao",
+                        "geojson",
+                        "casos_validacao/identifyoutofboundsangles",
                         ["cb_hid_terreno_suj_inundacao_a"],
                     )[0],
                     "SELECTED": False,
@@ -380,7 +366,9 @@ class Tester(unittest.TestCase):
                     "__comment": "'Normal' test: checks if it works.",
                     "FLAGS": "memory:",
                     "INPUTLAYERS": self.getInputLayers(
-                        "sqlite", "banco_capacitacao", ["cb_hid_trecho_drenagem_l"]
+                        "geojson",
+                        "casos_validacao/identifyoutofboundsanglesincoverage",
+                        ["cb_hid_trecho_drenagem_l"],
                     ),
                     "SELECTED": False,
                     "TOLERANCE": 10,
@@ -398,24 +386,14 @@ class Tester(unittest.TestCase):
                     "MAX_ANGLE": 100,
                 }
             ],
-            "dsgtools:identifygaps": lambda: [
-                {
-                    "__comment": "'Normal' test: checks if it works.",
-                    "FLAGS": "memory:",
-                    "INPUT": self.getInputLayers(
-                        "sqlite",
-                        "banco_capacitacao",
-                        ["cb_hid_terreno_suj_inundacao_a"],
-                    )[0],
-                    "SELECTED": False,
-                }
-            ],
             "dsgtools:identifyandfixinvalidgeometries": lambda: [
                 {
                     "__comment": "'Normal' test: checks if it works. This test does not check fixes!",
                     "FLAGS": "memory:",
                     "INPUT": self.getInputLayers(
-                        "sqlite", "banco_capacitacao", ["cb_veg_campo_a"]
+                        "geojson",
+                        "casos_validacao/identifyandfixinvalidgeometries",
+                        ["cb_veg_campo_a"],
                     )[0],
                     "IGNORE_CLOSED": False,
                     "SELECTED": False,
@@ -427,8 +405,8 @@ class Tester(unittest.TestCase):
                     "__comment": "'Normal' test: checks if it works.",
                     "FLAGS": "memory:",
                     "INPUT": self.getInputLayers(
-                        "sqlite",
-                        "banco_capacitacao",
+                        "geojson",
+                        "casos_validacao/identifyduplicatedgeometries",
                         ["cb_rel_ponto_cotado_altimetrico_p"],
                     )[0],
                     "SELECTED": False,
@@ -439,8 +417,8 @@ class Tester(unittest.TestCase):
                     "__comment": "'Normal' test: checks if it works.",
                     "FLAGS": "memory:",
                     "INPUTLAYERS": self.getInputLayers(
-                        "sqlite",
-                        "banco_capacitacao",
+                        "geojson",
+                        "casos_validacao/identifyduplicatedlinesoncoverage",
                         ["cb_hid_corredeira_l", "cb_hid_trecho_drenagem_l"],
                     ),
                     "SELECTED": False,
@@ -451,7 +429,9 @@ class Tester(unittest.TestCase):
                     "__comment": "'Normal' test: checks if it works.",
                     "FLAGS": "memory:",
                     "INPUT": self.getInputLayers(
-                        "sqlite", "banco_capacitacao", ["cb_hid_trecho_drenagem_l"]
+                        "geojson",
+                        "casos_validacao/identifysmalllines",
+                        ["cb_hid_trecho_drenagem_l"],
                     )[0],
                     "SELECTED": False,
                     "TOLERANCE": 5,
@@ -462,8 +442,8 @@ class Tester(unittest.TestCase):
                     "__comment": "'Normal' test: checks if it works.",
                     "FLAGS": "memory:",
                     "INPUTLAYERS": self.getInputLayers(
-                        "sqlite",
-                        "banco_capacitacao",
+                        "geojson",
+                        "casos_validacao/identifyduplicatedpolygonsoncoverage",
                         ["cb_veg_campo_a", "cb_veg_floresta_a"],
                     ),
                     "SELECTED": False,
@@ -474,7 +454,9 @@ class Tester(unittest.TestCase):
                     "__comment": "'Normal' test: checks if it works.",
                     "FLAGS": "memory:",
                     "INPUT": self.getInputLayers(
-                        "sqlite", "banco_capacitacao", ["cb_veg_campo_a"]
+                        "geojson",
+                        "casos_validacao/identifysmallpolygons",
+                        ["cb_veg_campo_a"],
                     )[0],
                     "SELECTED": False,
                     "TOLERANCE": 625,
@@ -490,7 +472,9 @@ class Tester(unittest.TestCase):
                     "FLAGS": "memory:",
                     "IGNORE_DANGLES_ON_UNSEGMENTED_LINES": False,
                     "INPUT": self.getInputLayers(
-                        "sqlite", "banco_capacitacao", ["cb_hid_trecho_drenagem_l"]
+                        "geojson",
+                        "casos_validacao/identifydangles",
+                        ["cb_hid_trecho_drenagem_l"],
                     )[0],
                     "INPUT_IS_BOUDARY_LAYER": False,
                     "LINEFILTERLAYERS": "",
@@ -504,8 +488,8 @@ class Tester(unittest.TestCase):
                     "__comment": "'Normal' test: checks if it works.",
                     "FLAGS": "memory:",
                     "INPUTLAYERS": self.getInputLayers(
-                        "sqlite",
-                        "banco_capacitacao",
+                        "geojson",
+                        "casos_validacao/identifyduplicatedpointsoncoverage",
                         [
                             "cb_adm_edif_pub_civil_p",
                             "cb_rel_ponto_cotado_altimetrico_p",
@@ -519,7 +503,7 @@ class Tester(unittest.TestCase):
                     "__comment": "'Normal' test: checks if it works.",
                     "FLAGS": "memory:",
                     "INPUT": self.getInputLayers(
-                        "sqlite", "banco_capacitacao", ["cb_hid_ilha_a"]
+                        "geojson", "casos_validacao/identifyoverlaps", ["cb_hid_ilha_a"]
                     )[0],
                     "SELECTED": False,
                 }
@@ -551,8 +535,8 @@ class Tester(unittest.TestCase):
                     "IGNORE_PK_FIELDS": True,
                     "IGNORE_VIRTUAL_FIELDS": True,
                     "INPUT": self.getInputLayers(
-                        "sqlite",
-                        "banco_capacitacao",
+                        "geojson",
+                        "casos_validacao/removeduplicatedfeatures",
                         ["cb_rel_ponto_cotado_altimetrico_p"],
                     )[0],
                     "SELECTED": False,
@@ -563,8 +547,8 @@ class Tester(unittest.TestCase):
                     "__comment": "'Normal' test: checks if it works.",
                     "FLAGS": "memory:",
                     "INPUT": self.getInputLayers(
-                        "sqlite",
-                        "banco_capacitacao",
+                        "geojson",
+                        "casos_validacao/removeduplicatedgeometries",
                         ["cb_rel_ponto_cotado_altimetrico_p"],
                     )[0],
                     "SELECTED": False,
@@ -574,7 +558,9 @@ class Tester(unittest.TestCase):
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "INPUT": self.getInputLayers(
-                        "sqlite", "banco_capacitacao", ["cb_hid_trecho_drenagem_l"]
+                        "geojson",
+                        "casos_validacao/removesmalllines",
+                        ["cb_hid_trecho_drenagem_l"],
                     )[0],
                     "SELECTED": False,
                     "TOLERANCE": 5,
@@ -584,7 +570,9 @@ class Tester(unittest.TestCase):
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "INPUT": self.getInputLayers(
-                        "sqlite", "banco_capacitacao", ["cb_veg_campo_a"]
+                        "geojson",
+                        "casos_validacao/removesmallpolygons",
+                        ["cb_veg_campo_a"],
                     )[0],
                     "SELECTED": False,
                     "TOLERANCE": 625,
@@ -595,10 +583,14 @@ class Tester(unittest.TestCase):
                     "__comment": "'Normal' test: checks if it works.",
                     "BEHAVIOR": 0,
                     "INPUT": self.getInputLayers(
-                        "gpkg", "testes_sirgas2000_23s", ["camada_linha_1"]
+                        "geojson",
+                        "casos_validacao/overlayelementswithareas",
+                        ["camada_linha_1"],
                     )[0],
                     "OVERLAY": self.getInputLayers(
-                        "gpkg", "testes_sirgas2000_23s", ["camada_poligono_1"]
+                        "geojson",
+                        "casos_validacao/overlayelementswithareas",
+                        ["camada_poligono_1"],
                     )[0],
                     "SELECTED": False,
                     "SELECTED_OVERLAY": False,
@@ -608,8 +600,8 @@ class Tester(unittest.TestCase):
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "INPUT": self.getInputLayers(
-                        "gpkg",
-                        "testes_sirgas2000_23s",
+                        "geojson",
+                        "casos_validacao/deaggregategeometries",
                         ["camada_linha_1"],
                         addControlKey=True,
                     )[0],
@@ -623,7 +615,9 @@ class Tester(unittest.TestCase):
                     "IGNORE_PK_FIELDS": True,
                     "IGNORE_VIRTUAL_FIELDS": True,
                     "INPUT": self.getInputLayers(
-                        "gpkg", "testes_sirgas2000_23s", ["camada_poligono_1"]
+                        "geojson",
+                        "casos_validacao/dissolvepolygonswithsameattributes",
+                        ["camada_poligono_1"],
                     )[0],
                     "MIN_AREA": None,
                     "SELECTED": False,
@@ -633,30 +627,9 @@ class Tester(unittest.TestCase):
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "INPUT": self.getInputLayers(
-                        "gpkg", "testes_sirgas2000_23s", ["camada_linha_2"]
-                    )[0],
-                    "SELECTED": False,
-                }
-            ],
-            "dsgtools:lineonlineoverlayer": lambda: [
-                {
-                    "__comment": "'Normal' test: checks if it works.",
-                    "INPUT": self.getInputLayers(
-                        "gpkg", "testes_sirgas2000_23s", ["camada_linha_4"]
-                    )[0],
-                    "SELECTED": False,
-                    "TOLERANCE": 1,
-                }
-            ],
-            "dsgtools:mergelineswithsameattributeset": lambda: [
-                {
-                    "__comment": "'Normal' test: checks if it works.",
-                    "ATTRIBUTE_BLACK_LIST": ["OGC_FID"],
-                    "IGNORE_NETWORK": True,
-                    "IGNORE_PK_FIELDS": True,
-                    "IGNORE_VIRTUAL_FIELDS": True,
-                    "INPUT": self.getInputLayers(
-                        "gpkg", "testes_sirgas2000_23s", ["camada_linha_3"]
+                        "geojson",
+                        "casos_validacao/removeemptyandupdate",
+                        ["camada_linha_2"],
                     )[0],
                     "SELECTED": False,
                 }
@@ -666,10 +639,14 @@ class Tester(unittest.TestCase):
                     "__comment": "'Normal' test: checks if it works.",
                     "BEHAVIOR": 0,
                     "INPUT": self.getInputLayers(
-                        "gpkg", "testes_sirgas2000_23s", ["camada_poligono_1"]
+                        "geojson",
+                        "casos_validacao/snaplayeronlayer",
+                        ["camada_poligono_1"],
                     )[0],
                     "REFERENCE_LAYER": self.getInputLayers(
-                        "gpkg", "testes_sirgas2000_23s", ["camada_poligono_2"]
+                        "geojson",
+                        "casos_validacao/snaplayeronlayer",
+                        ["camada_poligono_2"],
                     )[0],
                     "SELECTED": False,
                     "BUILD_CACHE": False,
@@ -680,7 +657,9 @@ class Tester(unittest.TestCase):
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "INPUT": self.getInputLayers(
-                        "sqlite", "banco_capacitacao", ["cb_hid_trecho_drenagem_l"]
+                        "geojson",
+                        "casos_validacao/adjustnetworkconnectivity",
+                        ["cb_hid_trecho_drenagem_l"],
                     )[0],
                     "SELECTED": False,
                     "TOLERANCE": 2,
@@ -690,10 +669,14 @@ class Tester(unittest.TestCase):
                 {
                     "__comment": "'Normal' test: checks if it works.",
                     "INPUT_LINES": self.getInputLayers(
-                        "gpkg", "testes_wgs84", ["line_input"]
+                        "geojson",
+                        "casos_validacao/identifyunsharedvertexonintersectionsalgorithm",
+                        ["line_input"],
                     )[0],
                     "INPUT_POLYGONS": self.getInputLayers(
-                        "gpkg", "testes_wgs84", ["polygon_input"]
+                        "geojson",
+                        "casos_validacao/identifyunsharedvertexonintersectionsalgorithm",
+                        ["polygon_input"],
                     )[0],
                     "SELECTED": False,
                     "FLAGS": "memory:",
@@ -1384,6 +1367,22 @@ class Tester(unittest.TestCase):
                 )
 
     @staticmethod
+    def sameGeometry(testGeom, refGeom):
+        """
+        Mesma geometria, com folga de 1e-9 para o ruído de ponto flutuante:
+        versões do GEOS diferentes (QGIS 4.2 e 4.4) devolvem a mesma linha com
+        coordenadas que diferem na 16ª casa.
+        """
+        if testGeom.isGeosEqual(refGeom) or testGeom.equals(refGeom):
+            return True
+        if testGeom.isEmpty() or refGeom.isEmpty():
+            return False
+        return (
+            testGeom.type() == refGeom.type()
+            and testGeom.hausdorffDistance(refGeom) <= 1e-9
+        )
+
+    @staticmethod
     def sameFeaturesInAnyOrder(targetFeats, refFeats, attributes):
         """
         Diz se cada feição de referência tem uma de saída, ainda não usada, com a
@@ -1393,10 +1392,7 @@ class Tester(unittest.TestCase):
         for refFeat in refFeats:
             refNames = refFeat.fields().names()
             for i, testFeat in enumerate(pending):
-                if not (
-                    testFeat.geometry().isGeosEqual(refFeat.geometry())
-                    or testFeat.geometry().equals(refFeat.geometry())
-                ):
+                if not Tester.sameGeometry(testFeat.geometry(), refFeat.geometry()):
                     continue
                 if all(testFeat[a] == refFeat[a] for a in attributes if a in refNames):
                     del pending[i]
@@ -1708,72 +1704,6 @@ class Tester(unittest.TestCase):
             self.addLayerToGroup(output, "DSGTools Algorithm Tests")
             self.addLayerToGroup(expected, "DSGTools Algorithm Tests")
 
-    def testAllAlgorithms(self):
-        """
-        Executes all registered tests. Note that algorithms run in here should only
-        output one layer.
-        :return: (dict) a map to the algorithm found and all tests and their results.
-        """
-        # still missing how to define default datasets
-        results = dict()
-        algs = [
-            # identification algs
-            "dsgtools:identifyoutofboundsangles",
-            "dsgtools:identifyoutofboundsanglesincoverage",
-            "dsgtools:identifygaps",
-            "dsgtools:identifyandfixinvalidgeometries",
-            "dsgtools:identifyduplicatedfeatures",
-            "dsgtools:identifyduplicatedgeometries",
-            "dsgtools:identifyduplicatedlinesoncoverage",
-            "dsgtools:identifysmalllines",
-            "dsgtools:identifyduplicatedpolygonsoncoverage",
-            "dsgtools:identifysmallpolygons",
-            "dsgtools:identifydangles",
-            "dsgtools:identifyduplicatedpointsoncoverage",
-            "dsgtools:identifyoverlaps",
-            "dsgtools:identifyvertexnearedges",
-            "dsgtools:identifyunsharedvertexonintersectionsalgorithm"
-            # correction algs
-            "dsgtools:removeduplicatedfeatures",
-            "dsgtools:removeduplicatedgeometries",
-            "dsgtools:removesmalllines",
-            "dsgtools:removesmallpolygons",
-            # manipulation algs
-            "dsgtools:lineonlineoverlayer",
-            "dsgtools:mergelineswithsameattributeset",
-            "dsgtools:overlayelementswithareas",
-            "dsgtools:deaggregategeometries",
-            "dsgtools:dissolvepolygonswithsameattributes",
-            "dsgtools:removeemptyandupdate",
-            "dsgtools:snaplayeronlayer",
-            # network algs
-            "dsgtools:adjustnetworkconnectivity",
-        ]
-        multipleOutputAlgs = [
-            # identification algs
-            "dsgtools:enforceattributerulesalgorithm",
-            # manipulation algs
-            "dsgtools:unbuildpolygonsalgorithm",
-            "dsgtools:buildpolygonsfromcenterpointsandboundariesalgorithm",
-            # manipulation algs
-            "dsgtools:topologicaldouglaspeuckerlinesimplification",
-            "dsgtools:topologicaldouglaspeuckerareasimplification",
-        ]
-        # for alg in self.readAvailableAlgs(self.DEFAULT_ALG_PATH):
-        for alg in algs:
-            try:
-                results[alg] = self.runAlgorithmCheck(alg)
-            except KeyError:
-                results[alg] = "No tests registered."
-        for alg in multipleOutputAlgs:
-            try:
-                results[alg] = self.runAlgorithmCheck(
-                    alg, multipleOutputs=True, attributeBlackList=["path"]
-                )
-            except KeyError:
-                results[alg] = "No tests registered."
-        return results
-
     def test_identifyoutofboundsangles(self):
         self.assertEqual(
             self.runAlgorithmCheck("dsgtools:identifyoutofboundsangles"), ""
@@ -2068,6 +1998,43 @@ class Tester(unittest.TestCase):
                 "",
                 "Test #{0} for '{1}' has failed.".format(i + 1, algName),
             )
+
+    def test_identifydangles_drenagem_2022(self):
+        """
+        Dados e saídas esperadas da refatoração 4a563fa3 (2022): rio com a
+        massa d'água como filtro de linha (o contorno) e de polígono, com e
+        sem ignorar as pontas em linhas não segmentadas. A terceira saída da
+        pasta, saida_esperada_boundary, não é reproduzida por nenhuma
+        combinação de parâmetros e fica de fora.
+        """
+        camadas = self.loadTestingDataset("geojson", "identify_dangles")
+        casos = {
+            False: "saida_esperada_considera_segmentados",
+            True: "saida_esperada_drenagem_ignora_segmentados",
+        }
+        for ignora, esperado in casos.items():
+            with self.subTest(ignora_nao_segmentadas=ignora):
+                context = QgsProcessingContext()
+                context.setProject(QgsProject.instance())
+                saida = self.runAlg(
+                    "dsgtools:identifydangles",
+                    {
+                        "INPUT": camadas["river"],
+                        "SELECTED": False,
+                        "INPUT_IS_BOUDARY_LAYER": False,
+                        "TOLERANCE": 0.0001,
+                        "LINEFILTERLAYERS": [camadas["water_body_boundary"]],
+                        "POLYGONFILTERLAYERS": [camadas["water_body"]],
+                        "IGNORE_DANGLES_ON_UNSEGMENTED_LINES": ignora,
+                        "GEOGRAPHIC_BOUNDARY": None,
+                        "FLAGS": "memory:",
+                    },
+                    QgsProcessingFeedback(),
+                    context,
+                )
+                self.assertEqual(
+                    self.comparePointLayersAsSets(saida, camadas[esperado]), ""
+                )
 
     def test_identifydangles_ponta_no_filtro(self):
         """
@@ -2378,9 +2345,66 @@ class Tester(unittest.TestCase):
     def test_snaplayeronlayer(self):
         self.assertEqual(self.runAlgorithmCheck("dsgtools:snaplayeronlayer"), "")
 
+    @staticmethod
+    def pontasSoltasPerto(camada, tolerancia):
+        """Pontas de linha a distância (0, tolerancia] de outra feição."""
+        geometrias = {f.id(): f.geometry() for f in camada.getFeatures()}
+        indice = QgsSpatialIndex(camada.getFeatures())
+        soltas = 0
+        for fid, geometria in geometrias.items():
+            partes = (
+                geometria.asMultiPolyline()
+                if geometria.isMultipart()
+                else [geometria.asPolyline()]
+            )
+            for ponta in (partes[0][0], partes[-1][-1]):
+                ponto = QgsGeometry.fromPointXY(ponta)
+                caixa = ponto.buffer(tolerancia * 1.5, 4).boundingBox()
+                distancias = [
+                    geometrias[outro].distance(ponto)
+                    for outro in indice.intersects(caixa)
+                    if outro != fid
+                ]
+                if distancias and 0 < min(distancias) <= tolerancia:
+                    soltas += 1
+        return soltas
+
+    def rodarAdjustNetworkConnectivity(self):
+        parametros = self.algorithmParameters("dsgtools:adjustnetworkconnectivity")[0]
+        parametros.pop("__comment", None)
+        entrada = parametros["INPUT"]
+        antes = {
+            "soltas": self.pontasSoltasPerto(entrada, parametros["TOLERANCE"]),
+            "comprimento": sum(f.geometry().length() for f in entrada.getFeatures()),
+        }
+        self.runAlg("dsgtools:adjustnetworkconnectivity", parametros)
+        return entrada, parametros["TOLERANCE"], antes
+
     def test_adjustnetworkconnectivity(self):
-        self.assertEqual(
-            self.runAlgorithmCheck("dsgtools:adjustnetworkconnectivity"), ""
+        """
+        Edita a entrada no lugar: depois dele nenhuma ponta solta fica dentro
+        da tolerância de outra linha.
+        """
+        entrada, tolerancia, antes = self.rodarAdjustNetworkConnectivity()
+        self.assertGreater(antes["soltas"], 0)
+        self.assertEqual(self.pontasSoltasPerto(entrada, tolerancia), 0)
+        entrada.rollBack()
+
+    @unittest.expectedFailure
+    def test_adjustnetworkconnectivity_nao_duplica_trecho(self):
+        """
+        Ligar uma ponta solta estica a linha no máximo a tolerância, então o
+        comprimento total sobe no máximo tolerância × pontas. Hoje ele sobe
+        3 km: o snap divide uma linha do Rio Jari e uma das partes repete um
+        trecho de 3 km da feição vizinha. O defeito também ocorre na interface
+        (camada no projeto); nos testes ficava escondido porque a camada era
+        clonada antes do snap e a edição se perdia.
+        """
+        entrada, tolerancia, antes = self.rodarAdjustNetworkConnectivity()
+        depois = sum(f.geometry().length() for f in entrada.getFeatures())
+        entrada.rollBack()
+        self.assertLessEqual(
+            depois - antes["comprimento"], tolerancia * antes["soltas"]
         )
 
     def test_unbuildpolygonsalgorithm(self):
@@ -2495,11 +2519,425 @@ class Tester(unittest.TestCase):
             proj.setCrs(crs)
         self.assertEqual(msg, "")
 
-    def test_identifypolygonsliver(self):
+    def test_identifygaps(self):
+        """
+        Quatro retângulos em volta de um quadrado vazio: o único vão marcado é
+        o quadrado. (O fixture do SpatiaLite tem geometrias inválidas, e o
+        resultado do GRASS sobre elas não dá para conferir de fora.)
+        """
+        self.skipUnlessGrass()
+        poligonos = self.memoryLayer(
+            "Polygon",
+            [
+                "Polygon ((0 0, 3 0, 3 1, 0 1, 0 0))",
+                "Polygon ((0 2, 3 2, 3 3, 0 3, 0 2))",
+                "Polygon ((0 1, 1 1, 1 2, 0 2, 0 1))",
+                "Polygon ((2 1, 3 1, 3 2, 2 2, 2 1))",
+            ],
+        )
+        context = QgsProcessingContext()
+        context.setProject(QgsProject.instance())
+        flags = self.runAlg(
+            "dsgtools:identifygaps",
+            {"INPUT": poligonos, "SELECTED": False, "FLAGS": "memory:"},
+            QgsProcessingFeedback(),
+            context,
+        )
+        marcados = QgsGeometry.unaryUnion([f.geometry() for f in flags.getFeatures()])
+        vao = QgsGeometry.fromWkt("Polygon ((1 1, 2 1, 2 2, 1 2, 1 1))")
+        self.assertLess(marcados.symDifference(vao).area(), 1e-9)
+
+    def test_identifyoverlaps(self):
+        self.assertEqual(self.runAlgorithmCheck("dsgtools:identifyoverlaps"), "")
+
+    def test_identifyoutofboundsanglesincoverage(self):
+        self.assertEqual(
+            self.runAlgorithmCheck("dsgtools:identifyoutofboundsanglesincoverage"), ""
+        )
+
+    def test_identifyvertexnearedges(self):
         self.assertEqual(
             self.runAlgorithmCheck(
-                "dsgtools:identifypolygonsliver", addControlKey=True
+                "dsgtools:identifyvertexnearedges", multipleOutputs=True
             ),
+            "",
+        )
+
+    def test_lineonlineoverlayer(self):
+        """
+        Linha horizontal cruzada por duas verticais que não têm vértice no
+        cruzamento: a horizontal sai em 3 pedaços e cada vertical ganha o
+        vértice da interseção, sem mudar de forma.
+        """
+        entrada = self.memoryLineLayer(["LineString (0 0, 10 0)"])
+        referencia = self.memoryLineLayer(
+            ["LineString (3 -5, 3 5)", "LineString (7 -5, 7 5)"]
+        )
+        saida = processing.run(
+            "dsgtools:lineonlineoverlayer",
+            {
+                "INPUT": entrada,
+                "REFERENCE_LINES": [referencia],
+                "SNAP_TOLERANCE": 0.001,
+                "OUTPUT_SPLIT_LINES": "memory:",
+                "OUTPUT_MODIFIED_REFERENCES": "memory:",
+            },
+        )
+        cortadas = sorted(
+            f.geometry().asWkt(6) for f in saida["OUTPUT_SPLIT_LINES"].getFeatures()
+        )
+        self.assertEqual(
+            cortadas,
+            sorted(
+                [
+                    "LineString (0 0, 3 0)",
+                    "LineString (3 0, 7 0)",
+                    "LineString (7 0, 10 0)",
+                ]
+            ),
+        )
+        referencias = sorted(
+            f.geometry().asWkt(6)
+            for f in saida["OUTPUT_MODIFIED_REFERENCES"].getFeatures()
+        )
+        self.assertEqual(
+            referencias,
+            ["LineString (3 -5, 3 0, 3 5)", "LineString (7 -5, 7 0, 7 5)"],
+        )
+
+    @classmethod
+    def memoryLineLayer(cls, wktList, crs="EPSG:31982"):
+        return cls.memoryLayer("LineString", wktList, crs=crs)
+
+    @staticmethod
+    def memoryLayer(geometryType, wktList, crs="EPSG:31982"):
+        layer = QgsVectorLayer("%s?crs=%s" % (geometryType, crs), "camada", "memory")
+        feats = []
+        for wkt in wktList:
+            feat = QgsFeature(layer.fields())
+            feat.setGeometry(QgsGeometry.fromWkt(wkt))
+            feats.append(feat)
+        layer.dataProvider().addFeatures(feats)
+        return layer
+
+    def test_anchoredsnapper(self):
+        """
+        Ponta a 0,5 m de uma âncora de ponto vai para a âncora; linha cujas
+        pontas ficam além da tolerância não muda. Com âncora de linha, a
+        ponta solta encosta na linha. O algoritmo edita a camada de entrada.
+        """
+        linhas = self.memoryLayer(
+            "LineString",
+            ["LineString (0 0, 10.5 0)", "LineString (0 20, 5 20)"],
+        )
+        pontos = self.memoryLayer("Point", ["Point (10 0)"])
+        guia = self.memoryLayer("LineString", ["LineString (5.4 15, 5.4 25)"])
+        self.runAlg(
+            "dsgtools:anchoredsnapper",
+            {
+                "INPUT": [linhas],
+                "SELECTED": False,
+                "POINT_ANCHOR_LAYERS": [pontos],
+                "LINE_ANCHOR_LAYERS": [guia],
+                "POLYGON_ANCHOR_LAYERS": [],
+                "ANCHOR_SELECTED": False,
+                "TOLERANCE": 1,
+                "BEHAVIOR": 4,  # move só as pontas, prefere alinhar aos nós
+                "GEOGRAPHIC_BOUNDARY": None,
+            },
+        )
+        obtidas = sorted(f.geometry().asWkt(3) for f in linhas.getFeatures())
+        self.assertEqual(
+            obtidas, ["LineString (0 0, 10 0)", "LineString (0 20, 5.4 20)"]
+        )
+
+    @staticmethod
+    def pontasDasLinhas(geometria):
+        partes = (
+            geometria.asMultiPolyline()
+            if geometria.isMultipart()
+            else [geometria.asPolyline()]
+        )
+        return partes[0][0], partes[-1][-1]
+
+    @staticmethod
+    def chaveDoPonto(ponto):
+        return (round(ponto.x(), 6), round(ponto.y(), 6))
+
+    def test_identifydrainageloops(self):
+        """
+        Cada ciclo dirigido da rede vira uma flag. Oráculo independente: as
+        arestas das componentes fortemente conexas não triviais do grafo
+        dirigido dos segmentos (toda aresta numa dessas componentes está em
+        algum ciclo). O segmento de comprimento zero da feição 118 é laço
+        degenerado e não conta.
+        """
+        import networkx as nx
+
+        def segmentos(geometria):
+            partes = (
+                geometria.asMultiPolyline()
+                if geometria.isMultipart()
+                else [geometria.asPolyline()]
+            )
+            return {
+                (self.chaveDoPonto(a), self.chaveDoPonto(b))
+                for parte in partes
+                for a, b in zip(parte, parte[1:])
+                if self.chaveDoPonto(a) != self.chaveDoPonto(b)
+            }
+
+        drenagens = self.loadTestingDataset("geojson", "identify_loops")["drainages"]
+        grafo = nx.DiGraph()
+        for feicao in drenagens.getFeatures():
+            grafo.add_edges_from(segmentos(feicao.geometry()))
+        esperado = set()
+        for componente in nx.strongly_connected_components(grafo):
+            if len(componente) > 1:
+                esperado |= set(grafo.subgraph(componente).edges())
+        flags = self.runAlg(
+            "dsgtools:identifydrainageloops",
+            {"INPUT": drenagens, "BUILD_CACHE": False, "FLAGS": "memory:"},
+        )
+        obtido = set()
+        for flag in flags.getFeatures():
+            obtido |= segmentos(flag.geometry())
+        self.assertGreater(len(esperado), 0)
+        self.assertEqual(obtido, esperado)
+
+    def test_fixdrainageflow(self):
+        """
+        Depois do conserto, a água só sai da rede pela moldura: nenhum nó
+        estritamente dentro dela recebe trecho sem ter trecho de saída (eram 4
+        antes), e não sobra ciclo.
+        """
+        import networkx as nx
+
+        camadas = self.loadTestingDataset("geojson", "fix_drainage_flow")
+        moldura = next(camadas["geographic_boundary"].getFeatures()).geometry()
+        origem = camadas["drainages_case1"]
+        drenagens = QgsVectorLayer(
+            "LineString?crs=%s" % origem.crs().authid(), "drenagens", "memory"
+        )
+        drenagens.dataProvider().addFeatures(list(origem.getFeatures()))
+
+        def sumidourosInternos():
+            grafo = nx.MultiDiGraph()
+            for feicao in drenagens.getFeatures():
+                inicio, fim = self.pontasDasLinhas(feicao.geometry())
+                grafo.add_edge(self.chaveDoPonto(inicio), self.chaveDoPonto(fim))
+            internos = [
+                no
+                for no in grafo.nodes
+                if grafo.in_degree(no) > 0
+                and grafo.out_degree(no) == 0
+                and moldura.contains(QgsGeometry.fromPointXY(QgsPointXY(*no)))
+            ]
+            return internos, nx.DiGraph(grafo)
+
+        antes, _ = sumidourosInternos()
+        self.assertEqual(len(antes), 4)
+        # opcional no algoritmo, mas sem ela o algoritmo interno cai no padrão
+        # cobter_massa_dagua_a: vai uma camada vazia
+        massaDagua = QgsVectorLayer(
+            "Polygon?crs=%s&field=tipo:integer" % origem.crs().authid(),
+            "massa_dagua",
+            "memory",
+        )
+        # o algoritmo lê parameters[...] direto: como na interface, todos os
+        # parâmetros vão preenchidos, os não informados com o padrão declarado
+        padroes = {
+            d.name(): d.defaultValue()
+            for d in QgsApplication.processingRegistry()
+            .algorithmById("dsgtools:fixdrainageflowalgorithm")
+            .parameterDefinitions()
+        }
+        self.runAlgWithMultipleOutputs(
+            "dsgtools:fixdrainageflowalgorithm",
+            {
+                **padroes,
+                "NETWORK_LAYER": drenagens,
+                "GEOGRAPHIC_BOUNDS_LAYER": camadas["geographic_boundary"],
+                "WATER_BODY_LAYER": massaDagua,
+                "RUN_FLOW_CHECK": True,
+                "RUN_LOOP_CHECK": True,
+                "POINT_FLAGS": "memory:",
+                "LINE_FLAGS": "memory:",
+                "POLYGON_FLAGS": "memory:",
+            },
+        )
+        depois, grafo = sumidourosInternos()
+        self.assertEqual(depois, [])
+        self.assertEqual(list(nx.simple_cycles(grafo)), [])
+        self.assertEqual(drenagens.featureCount(), origem.featureCount())
+
+    def test_identifyunsharedvertexonintersections_sintetico(self):
+        """
+        Sinaliza o cruzamento que não é vértice de nenhuma das linhas: (5 0).
+        Se uma das linhas tem vértice no cruzamento (5 10) ou as duas têm
+        (5 20), não há flag.
+        """
+        linhas = self.memoryLayer(
+            "LineString",
+            [
+                "LineString (0 0, 10 0)",
+                "LineString (5 -5, 5 5)",
+                "LineString (0 10, 10 10)",
+                "LineString (5 8, 5 10, 5 12)",
+                "LineString (0 20, 5 20, 10 20)",
+                "LineString (5 18, 5 20, 5 22)",
+            ],
+        )
+        flags = self.runAlg(
+            "dsgtools:identifyunsharedvertexonintersectionsalgorithm",
+            {
+                "INPUT_POINTS": [],
+                "INPUT_LINES": [linhas],
+                "INPUT_POLYGONS": [],
+                "SELECTED": False,
+                "FLAGS": "memory:",
+            },
+        )
+        self.assertEqual(
+            [f.geometry().asWkt() for f in flags.getFeatures()], ["Point (5 0)"]
+        )
+
+    def test_extendlinestogeographicbounds(self):
+        """
+        A ponta a até EXTEND_LENGTH da moldura é esticada desse tanto e passa
+        dela; linha longe da moldura não muda. Com uma só ponta perto (ou
+        nenhuma) o filtro "featid in (3,)" era expressão inválida.
+        """
+        moldura = self.memoryLayer(
+            "Polygon", ["Polygon ((0 0, 100 0, 100 100, 0 100, 0 0))"]
+        )
+        for linhasWkt, esperado in (
+            (["LineString (50 60, 90 60)"], ["LineString (50 60, 90 60)"]),
+            (["LineString (50 50, 99.5 50)"], ["LineString (50 50, 100.5 50)"]),
+            (
+                ["LineString (0.5 70, 50 70)", "LineString (50 50, 99.5 50)"],
+                ["LineString (-0.5 70, 50 70)", "LineString (50 50, 100.5 50)"],
+            ),
+        ):
+            with self.subTest(linhasWkt):
+                linhas = self.memoryLayer("LineString", linhasWkt)
+                self.runAlg(
+                    "dsgtools:extendlinestogeographicbounds",
+                    {
+                        "INPUT": linhas,
+                        "SELECTED": False,
+                        "GEOGRAPHIC_BOUNDS_LAYER": moldura,
+                        "EXTEND_LENGTH": 1,
+                    },
+                )
+                self.assertEqual(
+                    sorted(f.geometry().asWkt(3) for f in linhas.getFeatures()),
+                    esperado,
+                )
+
+    def test_mergelineswithsameattributeset(self):
+        """
+        Dados e saída esperada da 4.17.27 (ae589a84): as linhas de mesmo
+        atributo só se juntam onde nenhuma restrição (ponto, linha ou moldura)
+        impede a quebra.
+        """
+        camadas = self.loadTestingDataset("geojson", "merge_lines_test_1")
+        entrada = camadas["linha1"]
+        self.runAlg(
+            "dsgtools:mergelineswithsameattributeset",
+            {
+                "INPUT": entrada,
+                "SELECTED": False,
+                "ATTRIBUTE_BLACK_LIST": [],
+                "IGNORE_VIRTUAL_FIELDS": True,
+                "IGNORE_PK_FIELDS": True,
+                "ALLOW_CLOSED_LINES_ON_OUTPUT": False,
+                "POINT_FILTER_LAYERS": [camadas["point_constraint"]],
+                "LINE_FILTER_LAYERS": [camadas["line_constraint"]],
+                "GEOGRAPHIC_BOUNDARY": camadas["geographic_boundary"],
+            },
+            QgsProcessingFeedback(),
+            QgsProcessingContext(),
+        )
+        esperado = QgsVectorLayer(
+            os.path.join(
+                self.CURRENT_PATH,
+                "expected_outputs",
+                "mergelineswithsameattributeset",
+                "test_1",
+                "saida_linha1.geojson",
+            ),
+            "esperado",
+            "ogr",
+        )
+        msg = self.compareLayers(entrada, esperado)
+        entrada.rollBack()
+        self.assertEqual(msg, "")
+
+    def test_overlayelementswithareas(self):
+        self.assertEqual(
+            self.runAlgorithmCheck(
+                "dsgtools:overlayelementswithareas", addControlKey=True
+            ),
+            "",
+        )
+
+    @staticmethod
+    def feicoesSemChave(camada, ignorar):
+        """Multiconjunto de (geometria, atributos) sem os campos de `ignorar`."""
+        campos = [c for c in camada.fields().names() if c not in ignorar]
+        return Counter(
+            (
+                f.geometry().asWkt(6),
+                tuple(str(f[c]) for c in campos),
+            )
+            for f in camada.getFeatures()
+        )
+
+    def test_removeduplicatedfeatures(self):
+        """
+        Qual cópia de cada grupo sobra varia entre execuções (o agrupamento
+        roda em threads), e as cópias são iguais em geometria e atributos:
+        a saída é comparada com o gabarito sem a chave primária.
+        """
+        parametros = self.algorithmParameters("dsgtools:removeduplicatedfeatures")[0]
+        parametros.pop("__comment", None)
+        entrada = parametros["INPUT"]
+        self.runAlg("dsgtools:removeduplicatedfeatures", parametros)
+        esperado = QgsVectorLayer(
+            os.path.join(
+                self.CURRENT_PATH,
+                "expected_outputs",
+                "removeduplicatedfeatures",
+                "test_1",
+                "test_1.geojson",
+            ),
+            "esperado",
+            "ogr",
+        )
+        self.assertTrue(esperado.isValid())
+        ignorar = {"OGC_FID", "fid", "AUTO", "featid"}
+        obtido = self.feicoesSemChave(entrada, ignorar)
+        entrada.rollBack()
+        self.assertEqual(entrada.featureCount(), 11)
+        self.assertEqual(obtido, self.feicoesSemChave(esperado, ignorar))
+
+    def test_removeduplicatedgeometries(self):
+        self.assertEqual(
+            self.runAlgorithmCheck(
+                "dsgtools:removeduplicatedgeometries", addControlKey=True
+            ),
+            "",
+        )
+
+    def test_removesmalllines(self):
+        self.assertEqual(
+            self.runAlgorithmCheck("dsgtools:removesmalllines", addControlKey=True), ""
+        )
+
+    def test_removesmallpolygons(self):
+        self.assertEqual(
+            self.runAlgorithmCheck("dsgtools:removesmallpolygons", addControlKey=True),
             "",
         )
 

@@ -424,7 +424,7 @@ class AnchoredSnapperAlgorithm(ValidationAlgorithm):
                 continue
 
             multiStepFeedback.setCurrentStep(currentStep)
-            geomTypeName = QgsWkbTypes.displayString(geomType)
+            geomTypeName = QgsWkbTypes.geometryDisplayString(geomType)
             multiStepFeedback.setProgressText(
                 self.tr("Processing {0} layers...").format(geomTypeName)
             )

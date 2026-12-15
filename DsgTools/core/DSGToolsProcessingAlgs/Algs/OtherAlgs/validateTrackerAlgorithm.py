@@ -139,6 +139,17 @@ class ValidateTrackerAlgorithm(QgsProcessingAlgorithm):
             tracksegpointid: QMetaType.Type.Int,
         }
         fields = inputLyr.fields()
+        ausentes = [
+            nome
+            for nome in (elevation, creation_time, trackid, tracksegid, tracksegpointid)
+            if fields.indexFromName(nome) < 0
+        ]
+        if ausentes:
+            raise QgsProcessingException(
+                self.tr("Fields not found in the input layer: {0}").format(
+                    ", ".join(ausentes)
+                )
+            )
         dictActualType = {
             elevation: fields.at(fields.indexFromName(elevation)).type(),
             creation_time: fields.at(fields.indexFromName(creation_time)).type(),

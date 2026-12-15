@@ -98,7 +98,8 @@ class AssignDefaultFieldValueToLayersAlgorithm(QgsProcessingAlgorithm):
         return {self.OUTPUT: [i.id() for i in inputLyrList]}
 
     def loadDefaultFieldValueFromJSONFile(self, inputJSONFile, inputLyrList, feedback):
-        inputJSONData = json.load(inputJSONFile)
+        with open(inputJSONFile, encoding="utf-8") as arquivo:
+            inputJSONData = json.load(arquivo)
         self.loadDefaultFieldValueFromJSONData(inputJSONData, inputLyrList, feedback)
 
     def loadDefaultFieldValueFromJSONData(self, inputJSONData, inputLyrList, feedback):
