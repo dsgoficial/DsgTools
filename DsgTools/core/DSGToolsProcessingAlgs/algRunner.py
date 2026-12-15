@@ -24,6 +24,7 @@ import uuid
 from typing import List, Optional, Tuple, Union
 
 import processing
+from qgis.PyQt.QtCore import QThread
 from qgis.core import (
     Qgis,
     QgsMapLayer,
@@ -57,11 +58,18 @@ def _registerLayer(layer, context, borrowed=None):
             project is not None and project.mapLayer(layer.id()) is not None
         ):
             return layer.id()
-        if borrowed is not None and layer.parent() is None:
+        if (
+            borrowed is not None
+            and layer.parent() is None
+            and layer.thread() == QThread.currentThread()
+        ):
             # camada sem dono (nenhum projeto ou store a segura): entra no
             # store do contexto e volta para quem chamou ao fim da execução.
             # Clonar aqui perdia toda edição no lugar: o snaplayeronlayer do
-            # anchoredsnapper ajustava o clone e a camada original seguia igual
+            # anchoredsnapper ajustava o clone e a camada original seguia igual.
+            # Só a camada da thread que chama: a criada na thread principal e
+            # repartida entre threads com contexto local vai clonada, para
+            # nenhuma thread editar ou registrar a camada das outras
             context.temporaryLayerStore().addMapLayer(layer)
             borrowed.append(layer)
             return layer.id()
@@ -118,10 +126,13 @@ def runProcessing(
             is_child_algorithm=is_child_algorithm,
         )
     finally:
-        store = context.temporaryLayerStore() if context is not None else None
-        for layer in borrowed:
-            if store.mapLayer(layer.id()) is not None:
-                store.takeMapLayer(layer)
+        # devolve as emprestadas antes de o contexto poder morrer; a que o
+        # processing.run já tirou do store (saída igual à entrada) fica fora
+        if borrowed:
+            store = context.temporaryLayerStore()
+            for layer in borrowed:
+                if store.mapLayer(layer.id()) is not None:
+                    store.takeMapLayer(layer)
 
 
 class AlgRunner:

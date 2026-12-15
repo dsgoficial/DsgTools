@@ -184,7 +184,9 @@ seguiu, e só voltaram a ser visíveis quando passaram a ser executados de novo:
     contexto, e todo algoritmo filho que edita a entrada no lugar
     (`snaplayeronlayer`, `mergelines`...) editava o clone: o `anchoredsnapper` não
     mudava nada, e o `unbuildpolygonsalgorithm` não juntava os contornos. Agora a
-    camada sem dono vai emprestada ao contexto e volta ao fim. As saídas do
+    camada sem dono vai emprestada ao contexto e volta ao fim; a que pertence a
+    outra thread (repartida entre threads com contexto local) continua indo
+    clonada. `test_algRunnerLayerRegistration` cobre os casos. As saídas do
     `unbuildpolygonsalgorithm` foram regeneradas (mesma linha, 8 contornos em vez
     de 25). O `adjustnetworkconnectivity` passou a ser testado por propriedade:
     nenhuma ponta solta fica a menos da tolerância de outra linha. Um segundo

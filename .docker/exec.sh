@@ -18,6 +18,7 @@ cd "$(dirname "$0")"
 
 PASSAM=(
   tests.test_TravisTest
+  tests.test_algRunnerLayerRegistration
   tests.test_EnvironmentSetterAlgorithms
   tests.test_ExternalFilesHandler
   tests.test_OtherAlgorithms

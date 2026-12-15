@@ -2377,7 +2377,11 @@ class Tester(unittest.TestCase):
             "soltas": self.pontasSoltasPerto(entrada, parametros["TOLERANCE"]),
             "comprimento": sum(f.geometry().length() for f in entrada.getFeatures()),
         }
-        self.runAlg("dsgtools:adjustnetworkconnectivity", parametros)
+        self.runAlg(
+            "dsgtools:adjustnetworkconnectivity",
+            parametros,
+            context=self.contextoComCamadasNoProjeto(entrada),
+        )
         return entrada, parametros["TOLERANCE"], antes
 
     def test_adjustnetworkconnectivity(self):
@@ -2656,6 +2660,19 @@ class Tester(unittest.TestCase):
         layer.dataProvider().addFeatures(feats)
         return layer
 
+    def contextoComCamadasNoProjeto(self, *camadas):
+        """
+        Contexto do projeto com as camadas carregadas nele, como na interface,
+        onde a entrada do algoritmo está sempre no projeto.
+        """
+        projeto = QgsProject.instance()
+        for camada in camadas:
+            projeto.addMapLayer(camada)
+            self.addCleanup(projeto.removeMapLayer, camada.id())
+        context = QgsProcessingContext()
+        context.setProject(projeto)
+        return context
+
     def test_anchoredsnapper(self):
         """
         Ponta a 0,5 m de uma âncora de ponto vai para a âncora; linha cujas
@@ -2668,6 +2685,7 @@ class Tester(unittest.TestCase):
         )
         pontos = self.memoryLayer("Point", ["Point (10 0)"])
         guia = self.memoryLayer("LineString", ["LineString (5.4 15, 5.4 25)"])
+        context = self.contextoComCamadasNoProjeto(linhas, pontos, guia)
         self.runAlg(
             "dsgtools:anchoredsnapper",
             {
@@ -2681,6 +2699,7 @@ class Tester(unittest.TestCase):
                 "BEHAVIOR": 4,  # move só as pontas, prefere alinhar aos nós
                 "GEOGRAPHIC_BOUNDARY": None,
             },
+            context=context,
         )
         obtidas = sorted(f.geometry().asWkt(3) for f in linhas.getFeatures())
         self.assertEqual(
