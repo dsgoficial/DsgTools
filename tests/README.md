@@ -54,6 +54,20 @@ Ambos valem: o primeiro cobre casos de borda difíceis de montar com dados reais
 (empate de altura, banda em sela); o segundo prova que o algoritmo publicado
 realmente produz as flags esperadas.
 
+### Por que unittest, e não pytest
+
+Os testes que dependem do QGIS são `unittest.TestCase`: o unittest vem no python
+do QGIS, então rodam em Windows, macOS e Linux sem instalar nada. O pytest com
+pytest-qgis foi avaliado (PR #847) e ficou de fora: exige `pip install` no python
+de cada QGIS, o pytest-qgis cria a sua `QgsApplication` por fora do `start_app()`
+(o caso de duas aplicações descrito acima), e a suíte inteira num processo só deu
+102 falhas e segfault na saída, que o processo por módulo da CI evita. Os testes
+daquele PR foram convertidos: fixture virou `setUp` (`self.handler`),
+`pytest.raises` virou `assertRaises` e `parametrize` virou `subTest`. Os de
+workflow carregam um modelo de produção copiado de `configuracoes_producao`
+(`testing_datasets/workflow/identifica_overlaps_linhas.model3`), que só é lido,
+nunca executado. O pytest continua onde não há QGIS (`dsgtools_cli/tests`).
+
 ## Na CI
 
 O workflow `unittests` sobe a imagem `qgis/qgis:4.2` (`.docker/`) e roda os

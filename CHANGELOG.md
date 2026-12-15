@@ -26,6 +26,9 @@ Correções de bug:
 - Anexar feições à camada (Append Features To Layer) parava com TypeError quando a camada de destino não tinha chave primária (memória, shapefile);
 - Identificar linhas faltando nas interseções de polígono e linha e Identificar interseções de polígono e linha faltando nas linhas (Identify Missing Lines On Polygon Line Intersections / Identify Missing Polygon Line Intersections On Lines) filtravam a camada de interseção com a expressão dos polígonos, e não com a da interseção;
 - Identificar vãos (Identify Gaps) não marcava nenhum vão: apagava os furos da camada dissolvida e cruzava o resultado com ele mesmo. Passa a marcar os furos da camada dissolvida, não depende mais do GRASS e respeita a opção de processar só as feições selecionadas, que era ignorada;
+- Workflow: reabrir um projeto cujo status salvo tinha menos passos que o workflow parava com IndexError, e com todos os passos terminados parava com TypeError;
+- Carregar camadas de banco: o estilo `.qml` era achado sem diferenciar maiúsculas, mas aberto pelo nome da classe; em sistema que diferencia caixa (Linux) o arquivo não abria;
+- Seletor de tabelas (Custom Table Selector) não limpava a lista de selecionados ao reiniciar: a lista de origem era limpa duas vezes, e os itens escolhidos antes continuavam lá ao trocar de aba no carregar camadas do servidor;
 - Remove do código os algoritmos que nunca foram registrados no provider (sapLoadLayers, fixNetwork, identifyInvalidSpatialRelationship e os dois de teste unitário);
 
 ## 5.4.1 - 2026-12-14

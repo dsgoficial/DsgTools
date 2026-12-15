@@ -23,6 +23,18 @@ PASSAM=(
   tests.test_ExternalFilesHandler
   tests.test_OtherAlgorithms
   tests.test_basicGeometryAlgs
+  tests.test_affine
+  tests.test_attributeHandler
+  tests.test_customTableSelector
+  tests.test_dsgtools_workflow
+  tests.test_featureHandler
+  tests.test_geometryHandler
+  tests.test_layerHandler
+  tests.test_layerLoaderFactory
+  tests.test_loadLayersFromServer
+  tests.test_spatialRule
+  tests.test_workflow_gui
+  tests.test_workflow_item
   tests.test_credentialStore
   tests.test_edgvDbCreation
   tests.test_extractElevationPoints
