@@ -21,6 +21,7 @@ PASSAM=(
   tests.test_EnvironmentSetterAlgorithms
   tests.test_ExternalFilesHandler
   tests.test_OtherAlgorithms
+  tests.test_basicGeometryAlgs
   tests.test_credentialStore
   tests.test_edgvDbCreation
   tests.test_extractElevationPoints

@@ -150,7 +150,10 @@ class SmallHoleRemoverAlgorithm(ValidationAlgorithm):
         multiStepFeedback.setCurrentStep(2)
         multiStepFeedback.setProgressText(self.tr("Point on surface layer"))
         pointOnSurfaceLyr = algRunner.runPointOnSurface(
-            inputLyr=cacheLyr, context=context, feedback=multiStepFeedback
+            inputLyr=cacheLyr,
+            context=context,
+            feedback=multiStepFeedback,
+            is_child_algorithm=False,
         )
         multiStepFeedback.setCurrentStep(3)
         multiStepFeedback.setProgressText(

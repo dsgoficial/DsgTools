@@ -2522,10 +2522,9 @@ class Tester(unittest.TestCase):
     def test_identifygaps(self):
         """
         Quatro retângulos em volta de um quadrado vazio: o único vão marcado é
-        o quadrado. (O fixture do SpatiaLite tem geometrias inválidas, e o
-        resultado do GRASS sobre elas não dá para conferir de fora.)
+        o quadrado. A reentrância do polígono em U, aberta para fora, não é
+        vão.
         """
-        self.skipUnlessGrass()
         poligonos = self.memoryLayer(
             "Polygon",
             [
@@ -2533,6 +2532,7 @@ class Tester(unittest.TestCase):
                 "Polygon ((0 2, 3 2, 3 3, 0 3, 0 2))",
                 "Polygon ((0 1, 1 1, 1 2, 0 2, 0 1))",
                 "Polygon ((2 1, 3 1, 3 2, 2 2, 2 1))",
+                "Polygon ((10 0, 13 0, 13 3, 12 3, 12 1, 11 1, 11 3, 10 3, 10 0))",
             ],
         )
         context = QgsProcessingContext()

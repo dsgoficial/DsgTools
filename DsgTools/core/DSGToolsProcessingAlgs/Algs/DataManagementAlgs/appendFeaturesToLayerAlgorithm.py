@@ -84,7 +84,9 @@ class AppendFeaturesToLayerAlgorithm(ValidationAlgorithm):
         if featCount == 0:
             return {}
         stepSize = 100 / featCount
-        primaryKeyFieldNames = self.getLayerPrimaryKeyAttributeNames(destinationLayer)
+        primaryKeyFieldNames = (
+            self.getLayerPrimaryKeyAttributeNames(destinationLayer) or []
+        )
         destinationLayerNameToIdxMap = {
             field.name(): idx
             for idx, field in enumerate(destinationLayer.fields())

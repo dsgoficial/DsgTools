@@ -138,7 +138,7 @@ class IdentifyMissingLinesOnPolygonLineIntersections(ValidationAlgorithm):
                 self.tr("Intersection Line Layer is not valid")
             )
         expressionIntersection = self.parameterAsExpression(
-            parameters, self.EXPRESSION_POLYGONS, context
+            parameters, self.EXPRESSION_INTERSECTION, context
         )
         self.prepareFlagSink(
             parameters,
