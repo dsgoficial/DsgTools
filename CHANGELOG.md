@@ -25,7 +25,7 @@ Correções de bug:
 - Remover furos pequenos (Small Hole Remover) parava com "'str' object has no attribute 'getFeatures'" desde a 4.18.0;
 - Anexar feições à camada (Append Features To Layer) parava com TypeError quando a camada de destino não tinha chave primária (memória, shapefile);
 - Identificar linhas faltando nas interseções de polígono e linha e Identificar interseções de polígono e linha faltando nas linhas (Identify Missing Lines On Polygon Line Intersections / Identify Missing Polygon Line Intersections On Lines) filtravam a camada de interseção com a expressão dos polígonos, e não com a da interseção;
-- Identificar vãos (Identify Gaps) não marcava nenhum vão: apagava os furos da camada dissolvida e cruzava o resultado com ele mesmo. Passa a marcar os furos da camada dissolvida e não depende mais do GRASS;
+- Identificar vãos (Identify Gaps) não marcava nenhum vão: apagava os furos da camada dissolvida e cruzava o resultado com ele mesmo. Passa a marcar os furos da camada dissolvida, não depende mais do GRASS e respeita a opção de processar só as feições selecionadas, que era ignorada;
 - Remove do código os algoritmos que nunca foram registrados no provider (sapLoadLayers, fixNetwork, identifyInvalidSpatialRelationship e os dois de teste unitário);
 
 ## 5.4.1 - 2026-12-14

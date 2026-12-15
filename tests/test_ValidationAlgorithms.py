@@ -2547,6 +2547,42 @@ class Tester(unittest.TestCase):
         vao = QgsGeometry.fromWkt("Polygon ((1 1, 2 1, 2 2, 1 2, 1 1))")
         self.assertLess(marcados.symDifference(vao).area(), 1e-9)
 
+    def test_identifygaps_selecionadas(self):
+        """
+        Com SELECTED, só as feições selecionadas entram: o anel de cima
+        (selecionado) tem o vão marcado; o de baixo, não selecionado, não.
+        Um furo da seleção preenchido por feição fora dela também é vão.
+        """
+        anel = [
+            "Polygon ((0 0, 3 0, 3 1, 0 1, 0 0))",
+            "Polygon ((0 2, 3 2, 3 3, 0 3, 0 2))",
+            "Polygon ((0 1, 1 1, 1 2, 0 2, 0 1))",
+            "Polygon ((2 1, 3 1, 3 2, 2 2, 2 1))",
+        ]
+        acima = [
+            "Polygon ((0 10, 3 10, 3 11, 0 11, 0 10))",
+            "Polygon ((0 12, 3 12, 3 13, 0 13, 0 12))",
+            "Polygon ((0 11, 1 11, 1 12, 0 12, 0 11))",
+            "Polygon ((2 11, 3 11, 3 12, 2 12, 2 11))",
+        ]
+        poligonos = self.memoryLayer(
+            "Polygon", anel + acima + ["Polygon ((1 11, 2 11, 2 12, 1 12, 1 11))"]
+        )
+        QgsProject.instance().addMapLayer(poligonos)
+        self.addCleanup(QgsProject.instance().removeMapLayer, poligonos.id())
+        poligonos.selectByIds([f.id() for f in poligonos.getFeatures()][4:8])
+        context = QgsProcessingContext()
+        context.setProject(QgsProject.instance())
+        flags = self.runAlg(
+            "dsgtools:identifygaps",
+            {"INPUT": poligonos, "SELECTED": True, "FLAGS": "memory:"},
+            QgsProcessingFeedback(),
+            context,
+        )
+        marcados = QgsGeometry.unaryUnion([f.geometry() for f in flags.getFeatures()])
+        vao = QgsGeometry.fromWkt("Polygon ((1 11, 2 11, 2 12, 1 12, 1 11))")
+        self.assertLess(marcados.symDifference(vao).area(), 1e-9)
+
     def test_identifyoverlaps(self):
         self.assertEqual(self.runAlgorithmCheck("dsgtools:identifyoverlaps"), "")
 

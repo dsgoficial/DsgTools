@@ -25,6 +25,7 @@ from qgis.PyQt.QtCore import QCoreApplication
 from qgis.core import (
     QgsProcessing,
     QgsProcessingException,
+    QgsProcessingFeatureSourceDefinition,
     QgsProcessingMultiStepFeedback,
     QgsProcessingParameterBoolean,
     QgsProcessingParameterFeatureSink,
@@ -68,13 +69,17 @@ class IdentifyGapsAlgorithm(ValidationAlgorithm):
 
     def getGapLyr(self, inputLyr, context, multiStepFeedback, onlySelected=False):
         """
-        Vãos são os furos da camada dissolvida: dissolve tudo e extrai os
-        anéis internos de cada polígono.
+        Vãos são os furos da camada dissolvida: dissolve tudo (ou só as
+        feições selecionadas) e extrai os anéis internos de cada polígono.
         """
         algRunner = AlgRunner()
         multiStepFeedback.setCurrentStep(0)
         dissolvedLyr = algRunner.runDissolve(
-            inputLyr, context, feedback=multiStepFeedback
+            inputLyr
+            if not onlySelected
+            else QgsProcessingFeatureSourceDefinition(inputLyr.id(), True),
+            context,
+            feedback=multiStepFeedback,
         )
         multiStepFeedback.setCurrentStep(1)
         _, gapLyr = algRunner.runDonutHoleExtractor(
@@ -99,9 +104,8 @@ class IdentifyGapsAlgorithm(ValidationAlgorithm):
         lyr = self.getGapLyr(
             inputLyr, context, multiStepFeedback, onlySelected=onlySelected
         )
-        featureList, total = self.getIteratorAndFeatureCount(
-            lyr
-        )  # only selected is not applied because we are using an inner layer, not the original ones
+        # a seleção já foi aplicada no dissolve; a camada de vãos é interna
+        featureList, total = self.getIteratorAndFeatureCount(lyr)
 
         multiStepFeedback.setCurrentStep(2)
         for current, feat in enumerate(featureList):
