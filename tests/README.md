@@ -54,6 +54,20 @@ Ambos valem: o primeiro cobre casos de borda difíceis de montar com dados reais
 (empate de altura, banda em sela); o segundo prova que o algoritmo publicado
 realmente produz as flags esperadas.
 
+### Por que unittest, e não pytest
+
+Os testes que dependem do QGIS são `unittest.TestCase`: o unittest vem no python
+do QGIS, então rodam em Windows, macOS e Linux sem instalar nada. O pytest com
+pytest-qgis foi avaliado (PR #847) e ficou de fora: exige `pip install` no python
+de cada QGIS, o pytest-qgis cria a sua `QgsApplication` por fora do `start_app()`
+(o caso de duas aplicações descrito acima), e a suíte inteira num processo só deu
+102 falhas e segfault na saída, que o processo por módulo da CI evita. Os testes
+daquele PR foram convertidos: fixture virou `setUp` (`self.handler`),
+`pytest.raises` virou `assertRaises` e `parametrize` virou `subTest`. Os de
+workflow carregam um modelo de produção copiado de `configuracoes_producao`
+(`testing_datasets/workflow/identifica_overlaps_linhas.model3`), que só é lido,
+nunca executado. O pytest continua onde não há QGIS (`dsgtools_cli/tests`).
+
 ## Na CI
 
 O workflow `unittests` sobe a imagem `qgis/qgis:4.2` (`.docker/`) e roda os
@@ -64,6 +78,12 @@ obrigatório da master, reprova quando falha um módulo da lista `PASSAM` do
 O job `test-desktop-qgis-stable` repete a lista `PASSAM` na versão estável mais
 nova do QGIS e também reprova; para bloquear o merge na master, ele precisa estar
 entre os checks obrigatórios da proteção do branch.
+
+O `test-desktop-qgis-stable` roda com `DSG_COVERAGE=1`: mede a cobertura do
+provider de algoritmos (`DsgTools/core/DSGToolsProcessingAlgs`), põe o total e a
+tabela por arquivo no resumo do job e sobe o relatório HTML como artefato
+`coverage-provider-html`. Localmente, `DSG_COVERAGE=1 ./exec.sh` deixa o mesmo em
+`.coverage-report/`.
 
 Para rodar igual à CI, com Docker:
 
@@ -129,10 +149,64 @@ seguiu, e só voltaram a ser visíveis quando passaram a ser executados de novo:
       tolerância 10 do teste marcava todo polígono; agora é 0,02, que separa as
       lascas das demais.
 
-    As saídas regeneradas de `adjustnetworkconnectivity`,
-    `identifyandfixinvalidgeometries` e `buildpolygonsfromcenterpointsandboundariesalgorithm`
-    acompanham o comportamento atual: a entrada do `identifyandfixinvalidgeometries`
-    tem exatamente 2 geometrias inválidas para o GEOS.
+    As saídas regeneradas de `identifyandfixinvalidgeometries` e
+    `buildpolygonsfromcenterpointsandboundariesalgorithm` acompanham o comportamento
+    atual: a entrada do `identifyandfixinvalidgeometries` tem exatamente 2
+    geometrias inválidas para o GEOS.
+- Cobertura do provider de algoritmos, em 2026-12-14 (antes, 45 dos 189
+  algoritmos tinham teste):
+  - `test_providerContract`: o contrato de todo algoritmo registrado (nome único
+    e no padrão, metadados que não lançam exceção, `create()` equivalente,
+    parâmetros com nome e descrição, saídas com nome, `checkValueIsAcceptable`
+    que devolve bool) e todo algoritmo das fontes registrado no provider. O
+    `checkValueIsAcceptable` que devolvia `None` (no `loadtrackeralgorithm`)
+    derrubava o processo do QGIS. Cinco arquivos de algoritmo que nunca foram
+    registrados foram apagados; o `generalizeroundaboutsalgorithm`, em
+    desenvolvimento, fica na lista de exceções.
+  - `test_providerEmptyInput`: todo algoritmo roda com camadas vazias, com os
+    parâmetros montados da declaração; recusar com `QgsProcessingException` vale,
+    traceback de Python não. Achou quebras em 13 algoritmos, todas corrigidas.
+  - `test_layerManagementAlgs`: filtro, filtro por retângulo, apelido, mapa de
+    valores, valor padrão, campo de expressão, campo de medida e edição travada,
+    sobre um GeoPackage temporário (as regras casam pelo nome da tabela).
+  - `test_ValidationAlgorithms` ganhou testes de `anchoredsnapper`,
+    `identifydrainageloops` (contra as componentes fortemente conexas do
+    networkx), `fixdrainageflow` (nenhum sumidouro dentro da moldura e nenhum
+    ciclo depois do conserto), `identifydangles` com os dados de drenagem de
+    2022, `mergelineswithsameattributeset`, `lineonlineoverlayer`,
+    `extendlinestogeographicbounds`, `identifyunsharedvertexonintersections`,
+    `identifygaps` (só com GRASS), `identifyoverlaps`,
+    `identifyoutofboundsanglesincoverage`, `identifyvertexnearedges`,
+    `overlayelementswithareas` e os quatro de remoção. Saiu o `testAllAlgorithms`,
+    que o unittest rodava como teste sem asserção nenhuma e que editava os dados
+    compartilhados antes dos demais.
+  - As entradas que vinham do `banco_capacitacao.sqlite` (21 MB) e dos GeoPackage
+    de teste viraram recortes em GeoJSON, um por algoritmo, em
+    `testing_datasets/GeoJSON/casos_validacao/<algoritmo>/` (420 KB no total), e as
+    22 saídas esperadas em `.gpkg` viraram `test_1/test_1.geojson`. Cada recorte é
+    uma janela em volta de alguns casos que o algoritmo marca, com feições sem caso
+    em volta; nos de duplicados, três grupos de cópias e cinco pontos sem cópia.
+    Antes de gravar, o algoritmo rodou na base inteira e no recorte, e o resultado
+    no interior da janela bateu nos 23 (geometria normalizada e atributos, sem a
+    chave primária). O `test_ValidationAlgorithms` caiu de minutos para 3 s, e a
+    falha esperada do `adjustnetworkconnectivity` (o trecho do Rio Jari) continua
+    dentro do recorte. As pastas `SpatiaLite/` e `Geopackage/` foram apagadas.
+    A comparação de geometria aceita diferença de até 1e-9 (Hausdorff): o GEOS do
+    QGIS 4.2 devolve os contornos do `unbuildpolygonsalgorithm` com ruído na 16ª
+    casa.
+  - O `sanitizeProcessingParams` clonava a camada que não estava no projeto do
+    contexto, e todo algoritmo filho que edita a entrada no lugar
+    (`snaplayeronlayer`, `mergelines`...) editava o clone: o `anchoredsnapper` não
+    mudava nada, e o `unbuildpolygonsalgorithm` não juntava os contornos. Agora a
+    camada sem dono vai emprestada ao contexto e volta ao fim; a que pertence a
+    outra thread (repartida entre threads com contexto local) continua indo
+    clonada. `test_algRunnerLayerRegistration` cobre os casos. As saídas do
+    `unbuildpolygonsalgorithm` foram regeneradas (mesma linha, 8 contornos em vez
+    de 25). O `adjustnetworkconnectivity` passou a ser testado por propriedade:
+    nenhuma ponta solta fica a menos da tolerância de outra linha. Um segundo
+    teste, `expectedFailure`, registra um defeito que o clone escondia e que
+    acontece também na interface: o snap divide uma linha do Rio Jari e uma parte
+    repete 3 km da feição vizinha.
   - `test_networkGuard` esperava 5 s fixos por teste pelos downloads de SVG; agora
     espera a rede aquietar (nenhuma requisição pendente há 0,3 s), de 56 s para 16 s.
   - `test_CustomButtonSetup` e `test_DsgToolsProcessingModel` foram apagados: testavam

@@ -24,6 +24,7 @@ import uuid
 from typing import List, Optional, Tuple, Union
 
 import processing
+from qgis.PyQt.QtCore import QThread
 from qgis.core import (
     Qgis,
     QgsMapLayer,
@@ -39,7 +40,7 @@ from qgis.core import (
 )
 
 
-def _registerLayer(layer, context):
+def _registerLayer(layer, context, borrowed=None):
     """Ensure a QgsMapLayer is findable by ID in the processing context.
     If the layer is already in the context store or in the context's OWN
     project, returns its ID. Otherwise, clones it into the context store and
@@ -57,13 +58,28 @@ def _registerLayer(layer, context):
             project is not None and project.mapLayer(layer.id()) is not None
         ):
             return layer.id()
+        if (
+            borrowed is not None
+            and layer.parent() is None
+            and layer.thread() == QThread.currentThread()
+        ):
+            # camada sem dono (nenhum projeto ou store a segura): entra no
+            # store do contexto e volta para quem chamou ao fim da execução.
+            # Clonar aqui perdia toda edição no lugar: o snaplayeronlayer do
+            # anchoredsnapper ajustava o clone e a camada original seguia igual.
+            # Só a camada da thread que chama: a criada na thread principal e
+            # repartida entre threads com contexto local vai clonada, para
+            # nenhuma thread editar ou registrar a camada das outras
+            context.temporaryLayerStore().addMapLayer(layer)
+            borrowed.append(layer)
+            return layer.id()
         clone = layer.clone()
         context.temporaryLayerStore().addMapLayer(clone)
         return clone.id()
     return layer.id()
 
 
-def sanitizeProcessingParams(params, context=None):
+def sanitizeProcessingParams(params, context=None, borrowed=None):
     """Convert QgsMapLayer values to layer IDs for Qt6/SIP6 compatibility.
     In Qt6, QgsMapLayer objects cannot be auto-converted to QVariant in dicts
     passed to processing.run(). We register unregistered layers in the
@@ -76,7 +92,7 @@ def sanitizeProcessingParams(params, context=None):
 
     def register(layer):
         if id(layer) not in registered:
-            registered[id(layer)] = _registerLayer(layer, context)
+            registered[id(layer)] = _registerLayer(layer, context, borrowed)
         return registered[id(layer)]
 
     sanitized = {}
@@ -98,15 +114,25 @@ def runProcessing(
 ):
     """Drop-in replacement for processing.run() with Qt6/SIP6 compatibility.
     Sanitizes QgsMapLayer values in params before calling processing.run()."""
-    sanitized = sanitizeProcessingParams(params, context)
-    return processing.run(
-        algId,
-        sanitized,
-        onFinish=onFinish,
-        context=context,
-        feedback=feedback,
-        is_child_algorithm=is_child_algorithm,
-    )
+    borrowed = []
+    sanitized = sanitizeProcessingParams(params, context, borrowed)
+    try:
+        return processing.run(
+            algId,
+            sanitized,
+            onFinish=onFinish,
+            context=context,
+            feedback=feedback,
+            is_child_algorithm=is_child_algorithm,
+        )
+    finally:
+        # devolve as emprestadas antes de o contexto poder morrer; a que o
+        # processing.run já tirou do store (saída igual à entrada) fica fora
+        if borrowed:
+            store = context.temporaryLayerStore()
+            for layer in borrowed:
+                if store.mapLayer(layer.id()) is not None:
+                    store.takeMapLayer(layer)
 
 
 class AlgRunner:

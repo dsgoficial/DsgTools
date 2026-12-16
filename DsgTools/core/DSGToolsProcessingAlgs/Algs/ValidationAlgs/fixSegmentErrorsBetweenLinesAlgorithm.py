@@ -107,17 +107,21 @@ class FixSegmentErrorsBetweenLinesAlgorithm(ValidationAlgorithm):
 
         multiStepFeedback.setCurrentStep(currentStep)
         self.algRunner.runSnapLayerOnLayer(
-            inputLayer=inputSource,
+            inputLayer=parameters[self.INPUT],
             referenceLayer=singlePartFlags,
             tol=searchRadius,
+            context=context,
+            is_child_algorithm=True,
         )
         currentStep += 1
 
         multiStepFeedback.setCurrentStep(currentStep)
         self.algRunner.runSnapLayerOnLayer(
-            inputLayer=referenceSource,
+            inputLayer=parameters[self.REFERENCE_LINE],
             referenceLayer=singlePartFlags,
             tol=searchRadius,
+            context=context,
+            is_child_algorithm=True,
         )
         return {}
 

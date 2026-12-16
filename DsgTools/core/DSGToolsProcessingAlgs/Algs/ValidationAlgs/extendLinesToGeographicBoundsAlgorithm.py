@@ -228,9 +228,12 @@ class ExtendLinesToGeographicBoundsAlgorithm(ValidationAlgorithm):
             feedback=multiStepFeedback,
         )
         multiStepFeedback.setCurrentStep(3)
-        expression = (
-            f"featid in {tuple(i['featid'] for i in extractedPoints.getFeatures())}"
-        )
+        # a tupla do Python gerava "featid in ()" sem ponta perto da moldura
+        # e "featid in (3,)" com uma só, as duas expressões inválidas
+        featIds = sorted({i["featid"] for i in extractedPoints.getFeatures()})
+        if not featIds:
+            return
+        expression = "featid in ({0})".format(", ".join(map(str, featIds)))
         linesToExtend = self.algRunner.runFilterExpression(
             inputLyr=inputLyr,
             expression=expression,

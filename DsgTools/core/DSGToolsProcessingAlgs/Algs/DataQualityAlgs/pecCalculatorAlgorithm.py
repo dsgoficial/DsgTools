@@ -111,6 +111,12 @@ class PecCalculatorAlgorithm(QgsProcessingAlgorithm):
 
         distanceList = [i["minDistance"] for i in distanceDict.values()]
         n = len(distanceList)
+        if n == 0:
+            # sem par de pontos dentro da tolerância não há estatística a dar
+            feedback.pushWarning(
+                self.tr("No pair of points was found within the tolerance.")
+            )
+            return {}
         distanceSquared = [i["minDistance"] ** 2 for i in distanceDict.values()]
         rms = math.sqrt(sum(distanceSquared) / n)
         percFunc = functools.partial(self.percentile, frequency=0.9)

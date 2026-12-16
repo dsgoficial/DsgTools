@@ -129,6 +129,10 @@ class TopologicalDouglasPeuckerAreaSimplificationAlgorithm(ValidationAlgorithm):
             onlySelected=onlySelected,
             feedback=multiStepFeedback,
         )
+        if coverage.featureCount() == 0:
+            # sem feição o v.generalize do GRASS não grava a saída, e a
+            # camada simplificada voltaria None
+            return {self.FLAGS: self.flag_id}
 
         multiStepFeedback.setCurrentStep(1)
         multiStepFeedback.pushInfo(self.tr("Running clean on unified layer..."))

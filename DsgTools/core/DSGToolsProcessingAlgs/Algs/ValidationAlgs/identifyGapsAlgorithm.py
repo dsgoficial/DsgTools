@@ -25,11 +25,11 @@ from qgis.PyQt.QtCore import QCoreApplication
 from qgis.core import (
     QgsProcessing,
     QgsProcessingException,
+    QgsProcessingFeatureSourceDefinition,
     QgsProcessingMultiStepFeedback,
     QgsProcessingParameterBoolean,
     QgsProcessingParameterFeatureSink,
     QgsProcessingParameterVectorLayer,
-    QgsProject,
     QgsWkbTypes,
 )
 
@@ -68,18 +68,22 @@ class IdentifyGapsAlgorithm(ValidationAlgorithm):
         )
 
     def getGapLyr(self, inputLyr, context, multiStepFeedback, onlySelected=False):
+        """
+        Vãos são os furos da camada dissolvida: dissolve tudo (ou só as
+        feições selecionadas) e extrai os anéis internos de cada polígono.
+        """
         algRunner = AlgRunner()
         multiStepFeedback.setCurrentStep(0)
         dissolvedLyr = algRunner.runDissolve(
-            inputLyr, context, feedback=multiStepFeedback
+            inputLyr
+            if not onlySelected
+            else QgsProcessingFeatureSourceDefinition(inputLyr.id(), True),
+            context,
+            feedback=multiStepFeedback,
         )
         multiStepFeedback.setCurrentStep(1)
-        deletedHolesLyr = algRunner.runDeleteHoles(
+        _, gapLyr = algRunner.runDonutHoleExtractor(
             dissolvedLyr, context, feedback=multiStepFeedback
-        )
-        multiStepFeedback.setCurrentStep(2)
-        gapLyr = algRunner.runOverlay(
-            deletedHolesLyr, deletedHolesLyr, context, feedback=multiStepFeedback
         )
         return gapLyr
 
@@ -96,27 +100,21 @@ class IdentifyGapsAlgorithm(ValidationAlgorithm):
         self.prepareFlagSink(parameters, inputLyr, QgsWkbTypes.Type.Polygon, context)
         # Compute the number of steps to display within the progress bar and
         # get features from source
-        multiStepFeedback = QgsProcessingMultiStepFeedback(4, feedback)
+        multiStepFeedback = QgsProcessingMultiStepFeedback(3, feedback)
         lyr = self.getGapLyr(
             inputLyr, context, multiStepFeedback, onlySelected=onlySelected
         )
-        featureList, total = self.getIteratorAndFeatureCount(
-            lyr
-        )  # only selected is not applied because we are using an inner layer, not the original ones
-        QgsProject.instance().removeMapLayer(lyr)
-        geomDict = dict()
+        # a seleção já foi aplicada no dissolve; a camada de vãos é interna
+        featureList, total = self.getIteratorAndFeatureCount(lyr)
 
-        multiStepFeedback.setCurrentStep(3)
+        multiStepFeedback.setCurrentStep(2)
         for current, feat in enumerate(featureList):
             # Stop the algorithm if cancel button has been clicked
             if feedback.isCanceled():
                 break
-            attrList = feat.attributes()
-            if attrList == len(attrList) * [None]:
-                geom = feat.geometry()
-                self.flagFeature(
-                    geom, self.tr("Gap in layer {0}.").format(inputLyr.name())
-                )
+            self.flagFeature(
+                feat.geometry(), self.tr("Gap in layer {0}.").format(inputLyr.name())
+            )
             # # Update the progress bar
             multiStepFeedback.setProgress(current * total)
         return {self.FLAGS: self.flag_id}

@@ -102,7 +102,11 @@ class AssignFilterToLayersAlgorithm(QgsProcessingAlgorithm):
         clause = (
             " AND " if behavior == AssignFilterToLayersAlgorithm.AndMode else " OR "
         )
-        return clause.join([originalFilter, inputFilter])
+        # cada lado entre parênteses: sem eles, um OR já presente no filtro
+        # original escapava do AND novo (o AND tem precedência)
+        return clause.join(
+            ["({0})".format(originalFilter), "({0})".format(inputFilter)]
+        )
 
     def name(self):
         """

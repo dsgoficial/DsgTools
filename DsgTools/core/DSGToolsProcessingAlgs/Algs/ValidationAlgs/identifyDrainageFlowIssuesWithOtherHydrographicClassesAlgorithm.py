@@ -253,6 +253,14 @@ class IdentifyDrainageFlowIssuesWithHydrographyElementsAlgorithm(ValidationAlgor
             context,
             self.POLYGON_FLAGS,
         )
+        if inputDrainagesLyr.featureCount() == 0:
+            # sem drenagem não há fluxo a verificar, e o cache das estruturas
+            # auxiliares sairia vazio (None)
+            return {
+                self.POINT_FLAGS: self.point_flag_id,
+                self.LINE_FLAGS: self.line_flag_id,
+                self.POLYGON_FLAGS: self.polygon_flag_id,
+            }
         nSteps = (
             5
             + (sinkFilterExpression is not None)

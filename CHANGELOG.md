@@ -10,6 +10,34 @@ Correções de bug:
 - Desagregar geometrias (Deaggregate Geometries) volta a apagar as feições sem geometria, que deixara de remover na 4.13.52;
 - Algoritmos que passam a mesma camada em dois parâmetros de um algoritmo do Processing (como linhas cortadas por elas mesmas) recebiam duas cópias distintas, e o algoritmo as tratava como camadas diferentes;
 - Identificar feições duplicadas e geometrias duplicadas (Identify Duplicated Features / Geometries) listam os ids de cada grupo em ordem, que antes variava entre execuções;
+- Algoritmos que chamam outro algoritmo para editar uma camada no lugar (snap, junção de linhas) perdiam a edição desde a 5.0.0 quando a camada não estava no projeto, como as camadas intermediárias: o Processing recebia uma cópia. Camadas repartidas entre threads com contexto local continuam indo como cópia. Snap ancorado (Anchored Snapper) não mudava nada, e Desconstruir polígonos (Unbuild Polygons) não juntava os contornos;
+- Remover feições duplicadas (Remove Duplicated Features) apagava feições que só dividiam a geometria, com atributos diferentes; passa a exigir geometria e atributos iguais, como a identificação. Quando os atributos contam, as feições com atributos diferentes ficam em grupos separados desde a busca pela caixa envolvente e nem chegam a ser comparadas, o que deixa identificar e remover feições duplicadas mais rápidos;
+- Identificar ângulos fora do limite na cobertura (Identify Out Of Bounds Angles In Coverage) dependia do sentido em que o ângulo era medido e não apontava os espigões (ângulo de 0°);
+- Identificar vértices próximos de arestas (Identify Vertex Near Edges) escrevia as arestas da flag em ordem que variava entre execuções;
+- Carregar rastreador (Load Tracker) derrubava o QGIS ao validar os parâmetros;
+- Snap ancorado (Anchored Snapper) parava em toda execução no QGIS 4;
+- Estender linhas até a moldura (Extend Lines To Geographic Bounds) parava com "Incomplete expression" quando nenhuma ou só uma linha tinha ponta perto da moldura;
+- Atribuir filtro e filtro por retângulo envolvente (Assign Filter / Assign Bounding Box Filter), nos modos E e OU, juntavam o filtro novo ao antigo sem parênteses: um OR do filtro antigo escapava do AND novo;
+- Atribuir apelidos (Assign Aliases) não aplicava o apelido ao primeiro campo da camada;
+- Atribuir campo de expressão (Assign Expression Field) pulava justamente os campos novos e só tentava os que já existiam;
+- Ações, apelidos, estilo condicional, valor padrão e campo de expressão (Assign Actions / Aliases / Conditional Style / Default Field Value / Expression Field) paravam ao ler as regras de arquivo JSON;
+- Com entrada vazia, deixam de parar com erro de Python: identificar laços e problemas de fluxo de drenagem, corrigir fluxo de drenagem, ordem dos rios (Stream Order), erros do modelo de terreno, molduras com restrição (Create Frames With Constraint), simplificação topológica de áreas (Topological Douglas Peucker Area Simplification), calculadora de PEC, validar rastreador e as regras de formulário (Assign Custom Form And Format Rules). Estatística de regras e mapa de valores sem regras informadas recusam com mensagem; os modos de formulário customizado, que nunca foram terminados, recusam com mensagem em vez de parar;
+- Remover furos pequenos (Small Hole Remover) parava com "'str' object has no attribute 'getFeatures'" desde a 4.18.0;
+- Anexar feições à camada (Append Features To Layer) parava com TypeError quando a camada de destino não tinha chave primária (memória, shapefile);
+- Identificar linhas faltando nas interseções de polígono e linha e Identificar interseções de polígono e linha faltando nas linhas (Identify Missing Lines On Polygon Line Intersections / Identify Missing Polygon Line Intersections On Lines) filtravam a camada de interseção com a expressão dos polígonos, e não com a da interseção;
+- Identificar vãos (Identify Gaps) não marcava nenhum vão: apagava os furos da camada dissolvida e cruzava o resultado com ele mesmo. Passa a marcar os furos da camada dissolvida, não depende mais do GRASS e respeita a opção de processar só as feições selecionadas, que era ignorada;
+- Identificar linhas não unidas com o mesmo conjunto de atributos (Identify Unmerged Lines With Same Attribute Set) ignorava os pontos do filtro desde a 4.11: a correção que convertia os pontos nos nós do grafo tinha sido desfeita junto com um revert;
+- Identificar UUIDs inválidos (Identify Invalid UUIDs) parava com TypeError no QGIS 4 quando o erro estava em camada de linha;
+- Identificar vértices não compartilhados em arestas compartilhadas (Identify Unshared Vertex On Shared Edges) repetia a flag no mesmo ponto, uma para cada segmento que tinha o vértice; passa a sair uma por ponto;
+- Identificar feições próximas (Identify Close Features): a feição da segunda camada era citada pela chave primária da primeira, o que parava o algoritmo quando os nomes das chaves eram diferentes; o texto da flag deixa de repetir "with" e mostra o id como inteiro;
+- Identificar erros de segmentos entre linhas (Identify Segment Errors Between Lines) parava com "Could not load source layer" quando executado pela caixa de ferramentas, e Corrigir erros de segmentos entre linhas (Fix Segment Errors Between Lines) parava em toda execução;
+- Identificar e Adicionar vértices não compartilhados nas interseções (Identify / Add Unshared Vertex On Intersections) ignoravam as camadas de pontos: o ponto sobre uma linha ou contorno sem vértice ali passa a ser apontado, e a virar vértice;
+- Adicionar vértices não compartilhados nas interseções (Add Unshared Vertex On Intersections) não executava a segunda passada no QGIS 4.2, e o polígono ficava sem vértice onde uma linha cruza a aresta que fecha o anel;
+- Dividir polígonos (Split Polygons) apagava os atributos dos polígonos na saída;
+- Workflow: reabrir um projeto cujo status salvo tinha menos passos que o workflow parava com IndexError, e com todos os passos terminados parava com TypeError. Com passos acrescentados depois, o workflow retoma no primeiro passo ainda não executado;
+- Carregar camadas de banco: o estilo `.qml` era achado sem diferenciar maiúsculas, mas aberto pelo nome da classe; em sistema que diferencia caixa (Linux) o arquivo não abria;
+- Seletor de tabelas (Custom Table Selector) não limpava a lista de selecionados ao reiniciar: a lista de origem era limpa duas vezes, e os itens escolhidos antes continuavam lá ao trocar de aba no carregar camadas do servidor;
+- Remove do código os algoritmos que nunca foram registrados no provider (sapLoadLayers, fixNetwork, identifyInvalidSpatialRelationship e os dois de teste unitário);
 
 ## 5.4.1 - 2026-12-15
 

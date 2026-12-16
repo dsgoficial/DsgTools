@@ -139,6 +139,7 @@ class SplitPolygons(QgsProcessingAlgorithm):
                 new_feature = QgsFeature(feature)
                 new_feature.setGeometry(intersected_geom)
                 new_feature.setFields(fields)
+                new_feature.setAttributes(feature.attributes() + [None])
                 polygons.append(new_feature)
         return polygons
 

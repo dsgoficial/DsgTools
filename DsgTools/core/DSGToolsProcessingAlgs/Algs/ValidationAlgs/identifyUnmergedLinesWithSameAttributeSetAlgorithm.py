@@ -255,8 +255,13 @@ class IdentifyUnmergedLinesWithSameAttributeSetAlgorithm(ValidationAlgorithm):
             self.algRunner.runCreateSpatialIndex(
                 mergedLineLyr, context, multiStepFeedback, is_child_algorithm=True
             )
+        # o grafo guarda ids de nó: o ponto do filtro vira o id do nó em que cai
         filterPointSet = (
-            set(i.geometry().asWkb() for i in mergedPointLyr.getFeatures())
+            set(
+                nodeDict[i.geometry().asWkb()]
+                for i in mergedPointLyr.getFeatures()
+                if i.geometry().asWkb() in nodeDict
+            )
             if mergedPointLyr is not None
             else set()
         )

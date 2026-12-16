@@ -128,7 +128,9 @@ class AssignBoundingBoxFilterToLayersAlgorithm(QgsProcessingAlgorithm):
             if behavior == AssignBoundingBoxFilterToLayersAlgorithm.AndMode
             else " OR "
         )
-        return clause.join([originalFilter, bboxClause])
+        # cada lado entre parênteses: sem eles, um OR já presente no filtro
+        # original escapava do AND novo (o AND tem precedência)
+        return clause.join(["({0})".format(originalFilter), "({0})".format(bboxClause)])
 
     def buildSpatialClause(self, lyr, boundingBoxGeometry, boundingBoxCrs=None):
         if not lyr.isSpatial():
@@ -144,7 +146,9 @@ class AssignBoundingBoxFilterToLayersAlgorithm(QgsProcessingAlgorithm):
         clause = spatialFilterSubset(
             lyr,
             boundingBoxGeometry,
-            boundingBoxCrs if boundingBoxCrs is not None else QgsProject.instance().crs(),
+            boundingBoxCrs
+            if boundingBoxCrs is not None
+            else QgsProject.instance().crs(),
         )
         return clause or ""
 

@@ -28,6 +28,7 @@ from qgis.core import (
     QgsProcessingParameterEnum,
     QgsField,
     QgsConditionalStyle,
+    QgsProcessingException,
 )
 
 from DsgTools.core.DSGToolsProcessingAlgs.Algs.OtherAlgs.ruleStatisticsAlgorithm import (
@@ -77,6 +78,15 @@ class AssignCustomFormAndFormatRulesToLayersAlgorithm(RuleStatisticsAlgorithm):
             return {}
         input_data = self.load_rules_from_parameters(parameters)
         mode = self.parameterAsEnum(parameters, self.MODE, context)
+        if mode != 1:
+            # a geração do formulário ficou inacabada em 3230f010 (2019):
+            # assignFormToLayer espera um layer_data que nada monta
+            raise QgsProcessingException(
+                self.tr(
+                    "Assigning custom forms is not implemented yet; use the "
+                    "mode that assigns only format rules."
+                )
+            )
         cleanBefore = self.parameterAsBool(
             parameters, self.CLEAN_BEFORE_ASSIGN, context
         )
@@ -107,7 +117,9 @@ class AssignCustomFormAndFormatRulesToLayersAlgorithm(RuleStatisticsAlgorithm):
         return {}
 
     def buildRuleDict(self, input_data):
-        input_data = input_data[0] if isinstance(input_data, list) else input_data
+        if isinstance(input_data, list):
+            # sem regras a lista vem vazia, e o modo só de formulário nem as usa
+            input_data = input_data[0] if input_data else {}
         sortedRuleList = sorted(
             input_data.values(),
             key=itemgetter("camada", "atributo", "ordem"),

@@ -768,7 +768,12 @@ class LayerHandler(QObject):
         multiStepFeedback.setCurrentStep(0)
         # builds bounding box dict to do a geos comparison for each feat in list
         bbDict = self.getFeaturesWithSameBoundingBox(
-            iterator, isMulti, featCount, columns=columns, feedback=feedback
+            iterator,
+            isMulti,
+            featCount,
+            columns=columns,
+            feedback=feedback,
+            useAttributes=useAttributes,
         )
         multiStepFeedback.setCurrentStep(1)
         for current, (key, featList) in enumerate(bbDict.items()):
@@ -784,10 +789,12 @@ class LayerHandler(QObject):
         return geomDict
 
     def getFeaturesWithSameBoundingBox(
-        self, iterator, isMulti, size, columns=None, feedback=None
+        self, iterator, isMulti, size, columns=None, feedback=None, useAttributes=False
     ):
         """
         Iterates over iterator and gets
+        With useAttributes, the attribute values join the bounding box in the
+        key, so features with different attributes are never compared.
         """
         bbDict = defaultdict(list)
         if feedback is not None:
@@ -805,7 +812,8 @@ class LayerHandler(QObject):
                 if columns is not None
                 else ""
             )
-            return (geomBB_key, {"geom": geom, "feat": feat, "attrKey": attrKey})
+            key = (geomBB_key, attrKey) if useAttributes else geomBB_key
+            return (key, {"geom": geom, "feat": feat, "attrKey": attrKey})
 
         futures = set()
         pool = concurrent.futures.ThreadPoolExecutor(os.cpu_count() - 1)
@@ -2012,7 +2020,7 @@ class LayerHandler(QObject):
         """
         inputList = inputLineLyrList
         algRunner = AlgRunner() if algRunner is None else algRunner
-        context = QgsProcessingContext()
+        context = QgsProcessingContext() if context is None else context
         multiStepFeedback = (
             QgsProcessingMultiStepFeedback(3, feedback)
             if feedback is not None
@@ -2169,10 +2177,8 @@ class LayerHandler(QObject):
                 lineGeom = lineFeat.geometry()
                 if not geomEngine.intersects(lineGeom.constGet()):
                     continue
-                for i in lineFeat.geometry().vertices():
-                    v = QgsGeometry(i)
-                    if geom.equals(v):
-                        return geomWkb
+                if not any(geom.equals(QgsGeometry(i)) for i in lineGeom.vertices()):
+                    return geomWkb
             return None
 
         pool = concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() - 1)

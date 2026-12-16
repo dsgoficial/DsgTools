@@ -81,10 +81,12 @@ class IdentifyDrainageLoops(ValidationAlgorithm):
         algRunner = AlgRunner()
 
         inputLyr = self.parameterAsVectorLayer(parameters, "INPUT", context)
+        # o destino das flags vem antes do retorno com a entrada vazia, que
+        # devolve o id dele
+        self.prepareFlagSink(parameters, inputLyr, QgsWkbTypes.Type.LineString, context)
         if inputLyr.featureCount() == 0:
             return {self.FLAGS: self.flag_id}
         buildCache = self.parameterAsBool(parameters, self.BUILD_CACHE, context)
-        self.prepareFlagSink(parameters, inputLyr, QgsWkbTypes.Type.LineString, context)
 
         # Iterate over lines setting the dictionary counters:
         nSteps = 6 if buildCache else 4

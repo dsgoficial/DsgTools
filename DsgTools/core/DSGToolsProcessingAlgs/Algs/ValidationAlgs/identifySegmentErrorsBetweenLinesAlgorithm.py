@@ -105,6 +105,7 @@ class IdentifySegmentErrorsBetweenLinesAlgorithm(ValidationAlgorithm):
             [],
             searchRadius,
             feedback=multiStepFeedback,
+            context=context,
         )
         currentStep += 1
 

@@ -32,6 +32,7 @@ from qgis.core import (
     QgsFields,
     QgsProcessingAlgorithm,
     QgsProcessingContext,
+    QgsProcessingException,
     QgsProcessingParameterFeatureSink,
     QgsProcessingParameterFile,
     QgsProcessingParameterMultipleLayers,
@@ -103,6 +104,10 @@ class RuleStatisticsAlgorithm(QgsProcessingAlgorithm):
             name for name in map(layerQualifiedName, layers_list) if name
         ]
         input_data = self.load_rules_from_parameters(parameters)
+        if not input_data:
+            raise QgsProcessingException(
+                self.tr("Provide the rules as a JSON file or as text.")
+            )
         rows = self.buildRuleDict(input_data[0], inputLyrNamesWithSchemaList)
         fields = QgsFields()
         fields.append(QgsField("layer_name", QMetaType.Type.QString))
