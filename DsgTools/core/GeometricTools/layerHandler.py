@@ -2020,7 +2020,7 @@ class LayerHandler(QObject):
         """
         inputList = inputLineLyrList
         algRunner = AlgRunner() if algRunner is None else algRunner
-        context = QgsProcessingContext()
+        context = QgsProcessingContext() if context is None else context
         multiStepFeedback = (
             QgsProcessingMultiStepFeedback(3, feedback)
             if feedback is not None
@@ -2177,10 +2177,8 @@ class LayerHandler(QObject):
                 lineGeom = lineFeat.geometry()
                 if not geomEngine.intersects(lineGeom.constGet()):
                     continue
-                for i in lineFeat.geometry().vertices():
-                    v = QgsGeometry(i)
-                    if geom.equals(v):
-                        return geomWkb
+                if not any(geom.equals(QgsGeometry(i)) for i in lineGeom.vertices()):
+                    return geomWkb
             return None
 
         pool = concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() - 1)

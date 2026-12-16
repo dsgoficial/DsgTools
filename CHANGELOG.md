@@ -30,6 +30,9 @@ Correções de bug:
 - Identificar UUIDs inválidos (Identify Invalid UUIDs) parava com TypeError no QGIS 4 quando o erro estava em camada de linha;
 - Identificar vértices não compartilhados em arestas compartilhadas (Identify Unshared Vertex On Shared Edges) repetia a flag no mesmo ponto, uma para cada segmento que tinha o vértice; passa a sair uma por ponto;
 - Identificar feições próximas (Identify Close Features): a feição da segunda camada era citada pela chave primária da primeira, o que parava o algoritmo quando os nomes das chaves eram diferentes; o texto da flag deixa de repetir "with" e mostra o id como inteiro;
+- Identificar erros de segmentos entre linhas (Identify Segment Errors Between Lines) parava com "Could not load source layer" quando executado pela caixa de ferramentas, e Corrigir erros de segmentos entre linhas (Fix Segment Errors Between Lines) parava em toda execução;
+- Identificar e Adicionar vértices não compartilhados nas interseções (Identify / Add Unshared Vertex On Intersections) ignoravam as camadas de pontos: o ponto sobre uma linha ou contorno sem vértice ali passa a ser apontado, e a virar vértice;
+- Dividir polígonos (Split Polygons) apagava os atributos dos polígonos na saída;
 - Workflow: reabrir um projeto cujo status salvo tinha menos passos que o workflow parava com IndexError, e com todos os passos terminados parava com TypeError. Com passos acrescentados depois, o workflow retoma no primeiro passo ainda não executado;
 - Carregar camadas de banco: o estilo `.qml` era achado sem diferenciar maiúsculas, mas aberto pelo nome da classe; em sistema que diferencia caixa (Linux) o arquivo não abria;
 - Seletor de tabelas (Custom Table Selector) não limpava a lista de selecionados ao reiniciar: a lista de origem era limpa duas vezes, e os itens escolhidos antes continuavam lá ao trocar de aba no carregar camadas do servidor;
