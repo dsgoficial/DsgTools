@@ -61,7 +61,9 @@ def wkts(lyr, precisao=6):
     return sorted(f.geometry().asWkt(precisao) for f in lyr.getFeatures())
 
 
-class TestBasicGeometryAlgs(unittest.TestCase):
+class AlgTestCase(unittest.TestCase):
+    """Base sem testes: registra o provider e roda algoritmos dele."""
+
     @classmethod
     def setUpClass(cls):
         registro = QgsApplication.processingRegistry()
@@ -112,6 +114,8 @@ class TestBasicGeometryAlgs(unittest.TestCase):
             g1.isGeosEqual(g2), "{0} != {1}".format(g1.asWkt(6), g2.asWkt(6))
         )
 
+
+class TestBasicGeometryAlgs(AlgTestCase):
     # ------------------------------------------------------------------ linhas
 
     def test_line2multiline(self):

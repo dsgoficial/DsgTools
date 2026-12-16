@@ -129,7 +129,10 @@ class DSGToolsWorkflow(QObject):
             return
         for idx, workflowItem in enumerate(self.workflowItemList):
             if idx >= len(data):
-                break
+                # passo sem status salvo (acrescentado depois): conta com o
+                # status que tem, para o workflow retomar nele
+                statusList.append((idx, workflowItem.getStatus()))
+                continue
             d = data[idx]
             if d["workflowItem"] != workflowItem.displayName:
                 continue

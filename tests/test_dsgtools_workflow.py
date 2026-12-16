@@ -307,6 +307,7 @@ class TestDSGToolsWorkflowSetStatusFromList(ComIfaceFalso):
                 ExecutionStatus.INITIAL,
             ],
         )
+        self.assertEqual(self.workflow.getCurrentWorkflowStepIndex(), 2)
 
     def test_todos_terminados(self):
         self.workflow.setStatusFromList(self.salvo("finished", "finished", "finished"))

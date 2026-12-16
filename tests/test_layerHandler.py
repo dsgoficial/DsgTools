@@ -8,11 +8,14 @@ start_app()
 
 from qgis.core import (
     QgsFeature,
+    QgsField,
+    QgsProcessingFeedback,
     QgsGeometry,
     QgsPointXY,
     QgsVectorLayer,
     QgsWkbTypes,
 )
+from qgis.PyQt.QtCore import QMetaType
 
 from DsgTools.core.GeometricTools.layerHandler import LayerHandler
 
@@ -277,6 +280,59 @@ class TestSearchDuplicatedFeatures(unittest.TestCase):
     def test_empty_list_returns_empty(self):
         result = self.handler.searchDuplicatedFeatures([], columns=[])
         assert result == {}
+
+
+class TestGetDuplicatedFeaturesDict(unittest.TestCase):
+    """Com useAttributes, os atributos entram na chave do balde da bbox."""
+
+    QUADRADO = "POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))"
+
+    def setUp(self):
+        self.handler = handler()
+        self.lyr = make_layer(
+            "Polygon", fields=[QgsField("nome", QMetaType.Type.QString)]
+        )
+        add_features(
+            self.lyr,
+            [self.QUADRADO] * 3,
+            attrs=[{"nome": "a"}, {"nome": "a"}, {"nome": "b"}],
+        )
+
+    def _baldes(self, useAttributes):
+        iterator, n = self.handler.getFeatureList(self.lyr, returnIterator=True)
+        bbDict = self.handler.getFeaturesWithSameBoundingBox(
+            iterator,
+            False,
+            n,
+            columns=["nome"],
+            feedback=QgsProcessingFeedback(),
+            useAttributes=useAttributes,
+        )
+        return sorted(len(v) for v in bbDict.values())
+
+    def _grupos(self, useAttributes):
+        d = self.handler.getDuplicatedFeaturesDict(
+            self.lyr,
+            attributeBlackList=[],
+            excludePrimaryKeys=False,
+            useAttributes=useAttributes,
+            feedback=QgsProcessingFeedback(),
+        )
+        return sorted(sorted(f["nome"] for f in feats) for feats in d.values())
+
+    def test_balde_so_pela_bbox_sem_useAttributes(self):
+        self.assertEqual(self._baldes(False), [3])
+
+    def test_balde_separado_pelos_atributos(self):
+        self.assertEqual(self._baldes(True), [1, 2])
+
+    def test_resultado_com_atributos(self):
+        self.assertEqual(self._grupos(True), [["a", "a"]])
+
+    def test_resultado_sem_atributos(self):
+        grupos = self._grupos(False)
+        self.assertEqual(len(grupos), 1)
+        self.assertEqual(set(grupos[0]), {"a", "b"})
 
 
 if __name__ == "__main__":

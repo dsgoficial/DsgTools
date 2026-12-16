@@ -94,7 +94,9 @@ class IdentifyInvalidUUIDsAlgorithm(ValidationAlgorithm):
             QgsWkbTypes.geometryType(feature.geometry().wkbType())
             == Qgis.GeometryType.Line
         ):
-            multiPoints = feature.geometry().convertToType(0, True)
+            multiPoints = feature.geometry().convertToType(
+                Qgis.GeometryType.Point, True
+            )
             pointList = multiPoints.asMultiPoint()
             return QgsGeometry.fromPointXY(pointList[int(len(pointList) / 2)])
         else:

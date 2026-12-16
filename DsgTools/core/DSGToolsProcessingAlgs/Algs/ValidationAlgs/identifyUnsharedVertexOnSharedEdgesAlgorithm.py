@@ -20,6 +20,8 @@
  ***************************************************************************/
 """
 
+from collections import defaultdict
+
 from qgis.PyQt.QtCore import QCoreApplication
 
 from DsgTools.core.GeometricTools.layerHandler import LayerHandler
@@ -135,17 +137,26 @@ class IdentifyUnsharedVertexOnSharedEdgesAlgorithm(ValidationAlgorithm):
         return {self.FLAGS: self.flag_id}
 
     def raiseFeaturesFlags(self, geomDict, feedback):
-        size = 100 / len(geomDict) if geomDict else 0
-        for current, (featid, vertexDict) in enumerate(geomDict.items()):
+        # the lines are exploded into segments, so a vertex shared by two
+        # segments comes once for each of them: one flag per point is enough
+        flagGeomDict, edgeWktDict = dict(), defaultdict(set)
+        for vertexDict in geomDict.values():
+            for vertexWkt, flagDict in vertexDict.items():
+                flagGeomDict[vertexWkt] = flagDict["flagGeom"]
+                edgeWktDict[vertexWkt].update(
+                    edge.asWkt() for edge in flagDict["edges"]
+                )
+        size = 100 / len(flagGeomDict) if flagGeomDict else 0
+        for current, (vertexWkt, flagGeom) in enumerate(flagGeomDict.items()):
             if feedback.isCanceled():
                 break
-            for vertexWkt, flagDict in vertexDict.items():
-                edgeText = ", ".join([edge.asWkt() for edge in flagDict["edges"]])
-                flagText = self.tr(
-                    "Vertex {vertex_geom} is near edge(s) {edge_text}."
-                ).format(vertex_geom=vertexWkt, edge_text=edgeText)
-                flagGeom = flagDict["flagGeom"]
-                self.flagFeature(flagGeom, flagText)
+            flagText = self.tr(
+                "Vertex {vertex_geom} is near edge(s) {edge_text}."
+            ).format(
+                vertex_geom=vertexWkt,
+                edge_text=", ".join(sorted(edgeWktDict[vertexWkt])),
+            )
+            self.flagFeature(flagGeom, flagText)
             feedback.setProgress(size * current)
 
     def name(self):

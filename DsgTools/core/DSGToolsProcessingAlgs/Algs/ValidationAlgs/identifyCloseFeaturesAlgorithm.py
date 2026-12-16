@@ -171,7 +171,11 @@ class IdentifyCloseFeaturesAlgorithm(ValidationAlgorithm):
         multiStepFeedback = QgsProcessingMultiStepFeedback(2, feedback)
         multiStepFeedback.setCurrentStep(0)
         layer = self.algRunner.runCreateFieldWithExpression(
-            layerPre, expression="$id", fieldName="feat_id", context=context
+            layerPre,
+            expression="$id",
+            fieldName="feat_id",
+            fieldType=1,
+            context=context,
         )
         multiStepFeedback.setCurrentStep(1)
         self.algRunner.runCreateSpatialIndex(
@@ -193,19 +197,11 @@ class IdentifyCloseFeaturesAlgorithm(ValidationAlgorithm):
         layerA = tempLayersDict[layerApre]
         lyrAPkFieldNames = self.getLayerPrimaryKeyAttributeNames(layerApre)
         lyrAPkFieldName = "feat_id" if lyrAPkFieldNames is None else lyrAPkFieldNames[0]
-        idAText = (
-            self.tr("with feature id")
-            if lyrAPkFieldName == "feat_id"
-            else self.tr("with {0}").format(lyrAPkFieldName)
-        )
+        idAText = "id" if lyrAPkFieldName == "feat_id" else lyrAPkFieldName
         layerB = tempLayersDict[layerBpre]
         lyrBPkFieldNames = self.getLayerPrimaryKeyAttributeNames(layerBpre)
         lyrBPkFieldName = "feat_id" if lyrBPkFieldNames is None else lyrBPkFieldNames[0]
-        idBText = (
-            self.tr("with feature id")
-            if lyrBPkFieldName == "feat_id"
-            else self.tr("with {0}").format(lyrBPkFieldName)
-        )
+        idBText = "id" if lyrBPkFieldName == "feat_id" else lyrBPkFieldName
         multiStepFeedback.setCurrentStep(0)
         joinedLayer = self.algRunner.runJoinAttributesByLocation(
             inputLyr=layerAbuffered,
@@ -249,7 +245,7 @@ class IdentifyCloseFeaturesAlgorithm(ValidationAlgorithm):
                 distance,
                 layerBpre,
                 idBText,
-                featB[lyrAPkFieldName],
+                featB[lyrBPkFieldName],
             )
             self.flagFeature(geom, flagText)
             multiStepFeedback.setProgress(current * stepSize)

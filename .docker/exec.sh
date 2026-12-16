@@ -23,6 +23,7 @@ PASSAM=(
   tests.test_ExternalFilesHandler
   tests.test_OtherAlgorithms
   tests.test_basicGeometryAlgs
+  tests.test_flagAlgs
   tests.test_affine
   tests.test_attributeHandler
   tests.test_customTableSelector
