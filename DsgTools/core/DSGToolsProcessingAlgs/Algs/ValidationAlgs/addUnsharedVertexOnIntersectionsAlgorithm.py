@@ -202,6 +202,11 @@ class AddUnsharedVertexOnIntersectionsAlgorithm(ValidationAlgorithm):
             )
             currentStep += 1
         multiStepFeedback.setCurrentStep(currentStep)
+        # o clone isola a camada de flags (entrou junto com as proteções contra
+        # crash do snap hierárquico) e tem de vir antes do índice: no QGIS 4.2 o
+        # clone de camada de memória já indexada fica com o índice vazio, e
+        # nenhum vértice era acrescentado abaixo
+        newFlagsLyr = newFlagsLyr.clone()
         algRunner.runCreateSpatialIndex(
             newFlagsLyr, context, multiStepFeedback, is_child_algorithm=True
         )
@@ -209,7 +214,7 @@ class AddUnsharedVertexOnIntersectionsAlgorithm(ValidationAlgorithm):
         multiStepFeedback.setCurrentStep(currentStep)
         layerList = list(chain(inputLineLyrList, inputPolygonLyrList))
         LayerHandler().addVertexesToLayers(
-            vertexLyr=newFlagsLyr.clone(),
+            vertexLyr=newFlagsLyr,
             layerList=layerList,
             searchRadius=searchRadius,
             feedback=multiStepFeedback,

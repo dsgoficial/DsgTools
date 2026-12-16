@@ -32,6 +32,7 @@ Correções de bug:
 - Identificar feições próximas (Identify Close Features): a feição da segunda camada era citada pela chave primária da primeira, o que parava o algoritmo quando os nomes das chaves eram diferentes; o texto da flag deixa de repetir "with" e mostra o id como inteiro;
 - Identificar erros de segmentos entre linhas (Identify Segment Errors Between Lines) parava com "Could not load source layer" quando executado pela caixa de ferramentas, e Corrigir erros de segmentos entre linhas (Fix Segment Errors Between Lines) parava em toda execução;
 - Identificar e Adicionar vértices não compartilhados nas interseções (Identify / Add Unshared Vertex On Intersections) ignoravam as camadas de pontos: o ponto sobre uma linha ou contorno sem vértice ali passa a ser apontado, e a virar vértice;
+- Adicionar vértices não compartilhados nas interseções (Add Unshared Vertex On Intersections) não executava a segunda passada no QGIS 4.2, e o polígono ficava sem vértice onde uma linha cruza a aresta que fecha o anel;
 - Dividir polígonos (Split Polygons) apagava os atributos dos polígonos na saída;
 - Workflow: reabrir um projeto cujo status salvo tinha menos passos que o workflow parava com IndexError, e com todos os passos terminados parava com TypeError. Com passos acrescentados depois, o workflow retoma no primeiro passo ainda não executado;
 - Carregar camadas de banco: o estilo `.qml` era achado sem diferenciar maiúsculas, mas aberto pelo nome da classe; em sistema que diferencia caixa (Linux) o arquivo não abria;

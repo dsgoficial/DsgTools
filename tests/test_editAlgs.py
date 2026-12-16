@@ -77,7 +77,11 @@ class TestEditAlgs(AlgTestCase):
     # ---------------------------------------------------- vértice em cruzamento
 
     def test_addunsharedvertexonintersections(self):
-        """Cruzamento de linhas, e de linha com contorno, vira vértice dos dois."""
+        """
+        Cruzamento de linhas, e de linha com contorno, vira vértice dos dois. A
+        linha cruza também a aresta que fecha o anel, onde o snap do QGIS não
+        insere vértice: ele vem da segunda passada do algoritmo.
+        """
         linhas = camada(
             "LineString",
             [
@@ -87,13 +91,8 @@ class TestEditAlgs(AlgTestCase):
             ],
             nome="linhas",
         )
-        # o anel começa no meio da base para a linha não cruzar a aresta que o
-        # fecha: o snap do QGIS não insere vértice nela, e no 4.2 o algoritmo
-        # termina sem esse vértice (no 4.4 ele entra)
         area = camada(
-            "Polygon",
-            ["Polygon ((7.5 15, 8 15, 8 25, 7 25, 7 15, 7.5 15))"],
-            nome="area",
+            "Polygon", ["Polygon ((7 15, 8 15, 8 25, 7 25, 7 15))"], nome="area"
         )
         self.rodar(
             "addunsharedvertexonintersectionsalgorithm",
@@ -114,7 +113,7 @@ class TestEditAlgs(AlgTestCase):
             ],
         )
         self.assertGeometrias(
-            area, ["Polygon ((7.5 15, 8 15, 8 20, 8 25, 7 25, 7 20, 7 15, 7.5 15))"]
+            area, ["Polygon ((7 15, 8 15, 8 20, 8 25, 7 25, 7 20, 7 15))"]
         )
         linhas.rollBack()
         area.rollBack()
