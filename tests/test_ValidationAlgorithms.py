@@ -2196,6 +2196,110 @@ class Tester(unittest.TestCase):
             },
         )
 
+    def fixDrainageFlow(self, drainages, sinks, runFlowCheck, fixed=()):
+        """
+        Roda o fixdrainageflowalgorithm sobre trechos dados pelos vértices, em
+        milésimos de grau. Devolve os trechos virados, pela posição na lista, e os
+        pontos apontados, com o motivo.
+        """
+
+        def layer(geomType, field, rows):
+            uri = "{0}?crs=EPSG:4674&field={1}:integer".format(geomType, field)
+            lyr = QgsVectorLayer(uri, field, "memory")
+            feats = []
+            for pts, value in rows:
+                feat = QgsFeature(lyr.fields())
+                coords = ", ".join(
+                    "{0:.7f} {1:.7f}".format(-51 + x / 1000, -30 + y / 1000)
+                    for x, y in pts
+                )
+                if geomType == "Polygon":
+                    coords = "({0})".format(coords)
+                wkt = "{0} ({1})".format(geomType, coords)
+                feat.setGeometry(QgsGeometry.fromWkt(wkt))
+                feat.setAttributes([value])
+                feats.append(feat)
+            lyr.dataProvider().addFeatures(feats)
+            lyr.updateExtents()
+            return lyr
+
+        network = layer(
+            "LineString",
+            "direcao_fixada",
+            [(pts, 1 if i in fixed else 2) for i, pts in enumerate(drainages)],
+        )
+        start = {f.id(): f.geometry().asPolyline()[0] for f in network.getFeatures()}
+        bounds = [(-1, -1), (99, -1), (99, 99), (-1, 99), (-1, -1)]
+        context = QgsProcessingContext()
+        context.setProject(QgsProject.instance())
+        output = processing.run(
+            "dsgtools:fixdrainageflowalgorithm",
+            {
+                "NETWORK_LAYER": network,
+                "NETWORK_FILTER_EXPRESSION": '"direcao_fixada" = 1',
+                "SINK_AND_SPILLWAY_LAYER": layer(
+                    "Point", "tipo", [([pt], 3) for pt in sinks]
+                ),
+                "SINK_FILTER_EXPRESSION": '"tipo" in (3,4)',
+                "SPILLWAY_FILTER_EXPRESSION": '"tipo" in (5)',
+                "WATER_BODY_LAYER": layer("Polygon", "tipo", []),
+                "WATER_BODY_WITH_FLOW_FILTER_EXPRESSION": '"tipo" in (1,2,9,10)',
+                "WATER_BODY_WITHOUT_FLOW_FILTER_EXPRESSION": '"tipo" in (6,7,11,12)',
+                "OCEAN_FILTER_EXPRESSION": '"tipo" in (3,4,5)',
+                "GEOGRAPHIC_BOUNDS_LAYER": layer("Polygon", "tipo", [(bounds, 1)]),
+                "RUN_FLOW_CHECK": runFlowCheck,
+                "RUN_LOOP_CHECK": False,
+                "POINT_FLAGS": "memory:",
+                "LINE_FLAGS": "memory:",
+                "POLYGON_FLAGS": "memory:",
+            },
+            context=context,
+        )
+        flags = output["POINT_FLAGS"]
+        if isinstance(flags, str):
+            flags = context.getMapLayer(flags)
+        flipped = [
+            i
+            for i, f in enumerate(sorted(network.getFeatures(), key=lambda x: x.id()))
+            if f.geometry().asPolyline()[0] != start[f.id()]
+        ]
+        points = [
+            (
+                round((f.geometry().asPoint().x() + 51) * 1000),
+                round((f.geometry().asPoint().y() + 30) * 1000),
+                f["reason"],
+            )
+            for f in flags.getFeatures()
+        ]
+        return flipped, points
+
+    def test_fixdrainageflow_no_com_quatro_trechos(self):
+        """
+        O nó com mais de 3 trechos é apontado, uma vez, e não impede o
+        direcionamento, nem dos trechos dele nem do resto da rede.
+        """
+        drainages = [
+            [(5, 5), (1, 5)],
+            [(5, 1), (5, 5)],
+            [(5, 9), (5, 5)],
+            [(5, 5), (9, 5)],
+            # outra rede, sem nó de 4 trechos
+            [(23, 5), (21, 5)],
+            [(23, 5), (25, 5)],
+            # o trecho fechado chega duas vezes ao nó
+            [(43, 5), (41, 5)],
+            [(43, 5), (42, 7), (44, 7), (43, 5)],
+            [(43, 5), (45, 5)],
+        ]
+        for runFlowCheck in (False, True):
+            with self.subTest(runFlowCheck=runFlowCheck):
+                flipped, points = self.fixDrainageFlow(
+                    drainages, [(9, 5), (25, 5), (45, 5)], runFlowCheck
+                )
+                self.assertEqual(flipped, [0, 4, 6])
+                atNodes = [(x, y) for x, y, r in points if "more than 3" in r]
+                self.assertEqual(sorted(atNodes), [(5, 5), (43, 5)])
+
     def test_identifydangles_ponta_ligada_a_entrada(self):
         """
         Na camada de fronteira, a ponta que toca outra feição da entrada, inclusive no

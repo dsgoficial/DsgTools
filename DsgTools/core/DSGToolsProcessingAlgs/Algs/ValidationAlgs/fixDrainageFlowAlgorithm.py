@@ -413,6 +413,9 @@ class FixDrainageFlowAlgorithm(ValidationAlgorithm):
             nodeId
             for nodeId in networkBidirectionalGraph.nodes
             if networkBidirectionalGraph.degree(nodeId) > 3
+            # the flow check already flags the nodes with more than 3 edges, but not
+            # the ones that only have degree 4 because of a closed line
+            and not (runFlowCheck and len(networkBidirectionalGraph.edges(nodeId)) > 3)
         ]
         if len(nodesWithDegreeLargerThan3) > 0:
             pointFlagLambda = lambda x: self.flagFeature(
@@ -422,11 +425,6 @@ class FixDrainageFlowAlgorithm(ValidationAlgorithm):
                 fromWkb=True,
             )
             list(map(pointFlagLambda, nodesWithDegreeLargerThan3))
-            return {
-                self.POINT_FLAGS: self.point_flags_sink_id,
-                self.LINE_FLAGS: self.line_flags_sink_id,
-                self.POLYGON_FLAGS: self.polygon_flags_sink_id,
-            }
 
         currentStep += 1
         multiStepFeedback.setCurrentStep(currentStep)
