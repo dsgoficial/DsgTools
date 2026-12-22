@@ -2300,6 +2300,41 @@ class Tester(unittest.TestCase):
                 atNodes = [(x, y) for x, y, r in points if "more than 3" in r]
                 self.assertEqual(sorted(atNodes), [(5, 5), (43, 5)])
 
+    def test_fixdrainageflow_bracos_de_ilha(self):
+        """
+        Dois trechos que ligam os mesmos nós saem no mesmo sentido, qualquer que
+        seja o sentido e a ordem em que estão; o que tem o sentido fixado não vira.
+        """
+
+        def island(up, down):
+            arms = [[(3, 5), (4, 7), (6, 5)], [(3, 5), (4, 3), (6, 5)]]
+            arms = [
+                list(reversed(arm)) if reverse else arm
+                for arm, reverse in zip(arms, (up, down))
+            ]
+            return [[(1, 5), (3, 5)], *arms, [(8, 5), (6, 5)]]
+
+        for up, down, expected in (
+            (False, False, [3]),
+            (True, False, [1, 3]),
+            (False, True, [2, 3]),
+            (True, True, [1, 2, 3]),
+        ):
+            with self.subTest(up=up, down=down):
+                flipped, _ = self.fixDrainageFlow(island(up, down), [(8, 5)], False)
+                self.assertEqual(flipped, expected)
+        with self.subTest("um braço fixado"):
+            for fixed in (1, 2):
+                flipped, _ = self.fixDrainageFlow(
+                    island(fixed == 2, fixed == 1), [(8, 5)], False, fixed=[fixed]
+                )
+                self.assertEqual(flipped, [3 - fixed, 3])
+        with self.subTest("os dois braços fixados, um contra o outro"):
+            flipped, _ = self.fixDrainageFlow(
+                island(True, False), [(8, 5)], False, fixed=[1, 2]
+            )
+            self.assertEqual(flipped, [3])
+
     def test_identifydangles_ponta_ligada_a_entrada(self):
         """
         Na camada de fronteira, a ponta que toca outra feição da entrada, inclusive no

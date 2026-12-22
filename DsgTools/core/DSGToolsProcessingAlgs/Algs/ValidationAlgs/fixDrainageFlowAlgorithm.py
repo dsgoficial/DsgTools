@@ -22,7 +22,7 @@
 """
 
 from collections import defaultdict
-from typing import Dict, Set, Tuple
+from typing import Dict, FrozenSet, List, Set, Tuple
 from qgis.PyQt.QtCore import QCoreApplication
 from DsgTools.core.GeometricTools import graphHandler
 from qgis.PyQt.QtCore import QByteArray
@@ -395,6 +395,7 @@ class FixDrainageFlowAlgorithm(ValidationAlgorithm):
             computeNodeLayerIdDict=True,
             addEdgeLength=True,
         )
+        edgesByNodePairDict = self.buildEdgesByNodePairDict(nodeDict, hashDict)
         currentStep += 1
         multiStepFeedback.setCurrentStep(currentStep)
         initialDiG = (
@@ -514,9 +515,9 @@ class FixDrainageFlowAlgorithm(ValidationAlgorithm):
                 edgesWithinWaterBodiesIdSet = set(featid for featid in nodesDict.keys())
                 # penalize edges not in water bodies
                 for (a, b) in networkBidirectionalGraph.edges:
-                    if (
-                        networkBidirectionalGraph[a][b]["featid"]
-                        in edgesWithinWaterBodiesIdSet
+                    if any(
+                        featid in edgesWithinWaterBodiesIdSet
+                        for featid in edgesByNodePairDict[frozenset((a, b))]
                     ):
                         continue
                     networkBidirectionalGraph[a][b]["length"] = (
@@ -545,6 +546,7 @@ class FixDrainageFlowAlgorithm(ValidationAlgorithm):
             nodeIdDict,
             edgeDict,
             hashDict,
+            edgesByNodePairDict,
             feedback=multiStepFeedback,
         )
         if runFlowCheck:
@@ -726,8 +728,35 @@ class FixDrainageFlowAlgorithm(ValidationAlgorithm):
             multiStepFeedback.setProgress(current * stepSize)
         return fixedInNodeSet, fixedOutNodeSet
 
+    def buildEdgesByNodePairDict(
+        self,
+        nodeDict: Dict[QByteArray, int],
+        hashDict: Dict[int, Dict[int, QByteArray]],
+    ) -> Dict[FrozenSet[int], List[int]]:
+        """
+        Map each pair of nodes to the ids of all edges that connect them.
+
+        The flow graph keeps a single edge for each pair of nodes. When two edges
+        connect the same nodes, such as the two arms around an island, the graph
+        holds only one of them, and the flow it computes applies to both.
+        """
+        edgesByNodePairDict = defaultdict(list)
+        for featid, (startNode, endNode) in hashDict.items():
+            if startNode == [] or endNode == []:
+                continue
+            nodePair = frozenset((nodeDict[startNode], nodeDict[endNode]))
+            edgesByNodePairDict[nodePair].append(featid)
+        return edgesByNodePairDict
+
     def updateFeatures(
-        self, networkLayer, DiG, nodeIdDict, edgeDict, hashDict, feedback
+        self,
+        networkLayer,
+        DiG,
+        nodeIdDict,
+        edgeDict,
+        hashDict,
+        edgesByNodePairDict,
+        feedback,
     ):
         def nodeCompairFunc(a, edgeId, startNode=True):
             geom_a, geom_b = QgsGeometry(), QgsGeometry()
@@ -745,11 +774,17 @@ class FixDrainageFlowAlgorithm(ValidationAlgorithm):
         for current, (p0, pn) in enumerate(DiG.edges):
             if feedback.isCanceled():
                 break
-            featid = DiG[p0][pn]["featid"]
-            if nodeCompairFunc(p0, featid):
+            featidList = edgesByNodePairDict[frozenset((p0, pn))]
+            if len(featidList) > 1 and (pn, p0) in DiG.edges:
+                # edges already set with opposite flows by the network filter
                 continue
-            feat = self.flipLine(edgeDict, featid)
-            networkLayer.changeGeometry(featid, feat.geometry(), skipDefaultValue=True)
+            for featid in featidList:
+                if nodeCompairFunc(p0, featid):
+                    continue
+                feat = self.flipLine(edgeDict, featid)
+                networkLayer.changeGeometry(
+                    featid, feat.geometry(), skipDefaultValue=True
+                )
             feedback.setProgress(current * stepSize)
         networkLayer.endEditCommand()
 

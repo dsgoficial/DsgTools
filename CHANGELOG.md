@@ -11,6 +11,7 @@ Correções de bug:
 - Algoritmos que passam a mesma camada em dois parâmetros de um algoritmo do Processing (como linhas cortadas por elas mesmas) recebiam duas cópias distintas, e o algoritmo as tratava como camadas diferentes;
 - Identificar feições duplicadas e geometrias duplicadas (Identify Duplicated Features / Geometries) listam os ids de cada grupo em ordem, que antes variava entre execuções;
 - Corrigir direção da drenagem (Fix Drainage Flow) não direcionava trecho nenhum quando um só nó da rede tinha mais de 3 trechos; o nó é apontado, e o resto da rede se direciona;
+- Corrigir direção da drenagem (Fix Drainage Flow) perdia um dos trechos quando dois ligavam os mesmos dois nós, como os braços de uma ilha, e o deixava no sentido em que estava; os dois passam a sair no mesmo sentido;
 
 ## 5.4.1 - 2026-12-15
 
